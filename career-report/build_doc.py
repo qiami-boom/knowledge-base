@@ -92,7 +92,7 @@ set_run(st.add_run("从“会调用”到“能落地”——一名软件工程
 meta = doc.add_paragraph()
 meta.alignment = WD_ALIGN_PARAGRAPH.CENTER
 meta.paragraph_format.space_after = Pt(14)
-set_run(meta.add_run("学院：＿＿＿＿＿　专业：软件工程　年级：2025 级　姓名：＿＿＿　学号：＿＿＿＿＿"), SANS, 9, False, LIGHT)
+set_run(meta.add_run("人工智能学院　软件工程　2025 级　软工八班　陈梓豪　20250210260826"), SANS, 9, False, LIGHT)
 
 h1(doc, "一、职业目标：我要成为什么样的人")
 
