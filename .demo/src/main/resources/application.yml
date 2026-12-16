@@ -1,0 +1,34 @@
+spring:
+  application:
+    name: knowledge-base-demo
+  ai:
+    openai:
+      # DeepSeek 兼容 OpenAI 协议，所以直接用 OpenAI starter，只改 base-url 和 model
+      base-url: https://api.deepseek.com
+      api-key: ${DEEPSEEK_API_KEY:demo-key}
+      timeout: 30s
+      # 重试统一交给下面的 spring.ai.retry，避免两层重试叠加
+      max-retries: 0
+      chat:
+        model: deepseek-chat
+        temperature: 0.1
+        # 让模型只返回合法 JSON，对应原来手写的 response_format: json_object
+        response-format:
+          type: JSON_OBJECT
+    retry:
+      max-attempts: 3
+      backoff:
+        initial-interval: 1s
+        multiplier: 2
+        max-interval: 8s
+
+server:
+  # 故意用 8082，避免和现有项目 8081 冲突
+  port: 8082
+
+import:
+  # 导入时 AI 评分的最低星级
+  min-score: 3
+  scoring:
+    # 并发打分的线程数（相当于同时最多问模型几次）
+    workers: 4
