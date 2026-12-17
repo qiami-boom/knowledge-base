@@ -38,3 +38,6 @@ cookie.txt
 
 ### VS Code ###
 .vscode/
+
+# Spring AI 学习用 demo，不参与构建与部署
+.demo/
