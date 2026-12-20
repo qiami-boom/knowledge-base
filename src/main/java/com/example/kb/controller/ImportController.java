@@ -4,7 +4,6 @@ import com.example.kb.config.BusinessException;
 import com.example.kb.config.Result;
 import com.example.kb.service.ImportService;
 import com.example.kb.service.dto.ImportResult;
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -32,14 +31,11 @@ public class ImportController {
     //@RequestParam("file") MultipartFile file → 接收文件，转成 MultipartFile 对象
     public Result<ImportResult> importFile(
             @RequestParam("file") MultipartFile file,
-            HttpServletRequest httpRequest) throws IOException {
+            @RequestAttribute("userId") Long userId) throws IOException {
 
         if(file.isEmpty()){
             throw new BusinessException(400,"上传文件不能为空");
         }
-
-
-        Long userId = (Long) httpRequest.getAttribute("userId");
 
         ImportResult result = importService.importFile(
                 file.getOriginalFilename(),

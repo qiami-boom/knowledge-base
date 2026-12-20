@@ -11,7 +11,13 @@ const request = axios.create({
 
 // 成功响应拦截器：后端统一返回 Result 信封，这里剥掉两层，组件只拿 data
 request.interceptors.response.use(
-    (response) => response.data.data,
+    (response) => {
+        // 文件下载（blob）没有 Result 信封，原样返回整个 response，调用方才能拿 headers
+        if (response.config.responseType === 'blob') {
+            return response
+        }
+        return response.data.data
+    },
     (error) => {
         const status = error.response?.status
 

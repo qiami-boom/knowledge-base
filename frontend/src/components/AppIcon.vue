@@ -43,6 +43,7 @@ const icons = {
     'M10 18h4'
   ],
   plus: ['M12 5v14', 'M5 12h14'],
+  download: ['M12 3v12', 'm7 10 5 5 5-5', 'M4 19h16'],
   logout: [
     'M10 17l5-5-5-5',
     'M15 12H3',

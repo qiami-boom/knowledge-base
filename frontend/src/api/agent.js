@@ -36,6 +36,17 @@ export const extractByUrl = (url) => {
     return request.post('/extract/url', { url }, { timeout: 120000 })
 }
 
+// 图片抽取：后端调 DeepSeek 视觉模型识别图片文字，再抽取成草稿
+// 后端：POST /api/extract/image（multipart）
+export const extractByImage = (file) => {
+    const formData = new FormData()
+    formData.append('file', file)
+    return request.post('/extract/image', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        timeout: 300000
+    })
+}
+
 // Agent 对话：后端会自己决定调用哪些工具，可能调多个，所以要给较长超时
 // 后端：POST /api/agent/chat  body: { message, history, customRule }
 // customRule 只在风格选了"自定义"时才有值，普通模式传 null

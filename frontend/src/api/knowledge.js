@@ -37,6 +37,11 @@ export const generateKnowledgeTags = (id) => {
 export const deleteKnowledge = (id) => {
     return request.delete(`/knowledges/${id}`)
 }
+
+// 导出全部知识为 Markdown ZIP
+export const exportKnowledge = () => {
+    return request.get('/knowledges/export', { responseType: 'blob' })
+}
 // 新增导入接口
 export const importKnowledge = (file) => {
     const formData = new FormData()

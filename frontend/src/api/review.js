@@ -27,6 +27,11 @@ export const getProgress = () => {
     return request.get('/review/progress')
 }
 
+// 复习历史：最近 7 天每日次数 + 最近复习记录
+export const getReviewHistory = () => {
+    return request.get('/review/history')
+}
+
 // 为某张复习卡实时生成一道选择题（要调 AI，5 秒左右）
 export const getQuiz = (cardId) => {
     return request.get(`/review/cards/${cardId}/quiz`, { timeout: 60000 })

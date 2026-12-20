@@ -37,6 +37,18 @@ CREATE TABLE IF NOT EXISTS review_card (
 CREATE INDEX IF NOT EXISTS idx_review_card_due
     ON review_card(next_review_at);
 
+-- 复习日志：每提交一次自评写一条，用于最近 7 天统计和复习时间线
+-- card_id 逻辑外键 → review_card.id；卡片删了日志跟着删
+CREATE TABLE IF NOT EXISTS review_log (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    card_id     INTEGER NOT NULL,
+    quality     TEXT    NOT NULL,   -- REMEMBERED / FUZZY / FORGOT
+    reviewed_at TEXT    NOT NULL,   -- 复习时间（ISO-8601 文本）
+    FOREIGN KEY (card_id) REFERENCES review_card(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_review_log_reviewed_at
+    ON review_log(reviewed_at);
+
 -- ============ 标签系统：AI 自动打标 + 库内匹配复用 ============
 
 -- 标签主表

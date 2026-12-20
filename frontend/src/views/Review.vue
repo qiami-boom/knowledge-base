@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { getDueCards, submitReview, getQuiz } from '../api/review'
+import { getDueCards, submitReview, getQuiz, getReviewHistory } from '../api/review'
 import { describeError } from '../utils/error'
 
 const cards = ref([])         // 本次复习队列
@@ -17,6 +17,9 @@ const quiz = ref(null)          // ChoiceQuestion：stem / options / correctInde
 const quizLoading = ref(false)
 const picked = ref(-1)          // 用户选了第几个，-1 = 还没选
 const quizCache = ref({})       // cardId -> 题目，同一张卡只生成一次，切回来不重复调 AI
+
+// 复习历史：最近 7 天次数 + 最近记录
+const history = ref(null)
 
 const router = useRouter()
 const backToChat = () => router.push('/chat')
@@ -43,7 +46,36 @@ const load = async () => {
   }
 }
 
-onMounted(load)
+const loadHistory = async () => {
+  try {
+    history.value = await getReviewHistory()
+  } catch (e) {
+    console.warn('加载复习历史失败:', e)
+  }
+}
+
+onMounted(() => {
+  load()
+  loadHistory()
+})
+
+const weekTotal = computed(() =>
+    (history.value?.daily || []).reduce((sum, day) => sum + day.count, 0)
+)
+const maxDaily = computed(() =>
+    Math.max(1, ...(history.value?.daily || []).map((day) => day.count))
+)
+const barStyle = (count) => {
+  const height = count === 0 ? 2 : Math.max(10, Math.round((count / maxDaily.value) * 100))
+  return { height: `${height}%` }
+}
+const dayLabel = (dateStr) => {
+  const date = new Date(`${dateStr}T00:00:00`)
+  if (Number.isNaN(date.getTime())) return dateStr.slice(5)
+  return `${date.getMonth() + 1}/${date.getDate()}`
+}
+const qualityLabel = (quality) => ({ REMEMBERED: '记住', FUZZY: '模糊', FORGOT: '忘记' }[quality] || quality)
+const timeLabel = (iso) => (iso ? iso.replace('T', ' ').slice(5, 16) : '')
 
 const reveal = () => { showAnswer.value = true }
 
@@ -109,6 +141,7 @@ const finishQuiz = async () => {
     quiz.value = null
     picked.value = -1
     showAnswer.value = false
+    loadHistory()
   } catch (e) {
     console.error('提交复习结果失败:', e)
     errorMsg.value = describeError(e, '提交失败，请重试')
@@ -134,6 +167,7 @@ const rate = async (quality) => {
     await submitReview(current.value.id, quality)
     index.value += 1        // 成功才前进，失败留在原地
     showAnswer.value = false
+    loadHistory()
   } catch (e) {
     console.error('提交复习结果失败:', e)
     errorMsg.value = describeError(e, '提交失败，请重试')
@@ -235,6 +269,48 @@ const rate = async (quality) => {
         </button>
       </template>
     </div>
+
+    <!-- 复习历史：最近 7 天柱状图 + 最近几条记录 -->
+    <section v-if="history" class="history-panel">
+      <div class="history-head">
+        <h2>最近 7 天</h2>
+        <span>{{ weekTotal }} 次复习</span>
+      </div>
+      <div class="history-bars" aria-label="最近 7 天复习次数">
+        <div
+            v-for="(day, di) in history.daily"
+            :key="day.date"
+            class="history-col"
+            :title="`${day.date}：${day.count} 次`"
+        >
+          <div class="history-bar-wrap">
+            <div
+                class="history-bar"
+                :class="{ empty: day.count === 0 }"
+                :style="barStyle(day.count)"
+            ></div>
+          </div>
+          <span class="history-day" :class="{ today: di === history.daily.length - 1 }">
+            {{ dayLabel(day.date) }}
+          </span>
+        </div>
+      </div>
+      <div v-if="history.recent.length" class="history-list">
+        <div
+            v-for="item in history.recent.slice(0, 5)"
+            :key="item.id"
+            class="history-row"
+            :title="`${item.knowledgeTitle} · ${item.question}`"
+        >
+          <span class="history-quality" :class="item.quality.toLowerCase()">
+            {{ qualityLabel(item.quality) }}
+          </span>
+          <span class="history-question">{{ item.question }}</span>
+          <span class="history-time">{{ timeLabel(item.reviewedAt) }}</span>
+        </div>
+      </div>
+      <p v-else class="history-empty">还没有复习记录，完成一次自评后这里会开始统计。</p>
+    </section>
   </div>
 </template>
 
@@ -548,6 +624,137 @@ hr {
 .done-actions .ghost {
   border-color: var(--color-line);
   border-radius: 7px;
+}
+
+/* 复习历史：最近 7 天柱状图 + 最近记录 */
+.history-panel {
+  margin-top: 24px;
+  padding: 20px 24px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.history-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 16px;
+}
+
+.history-head h2 {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 14px;
+}
+
+.history-head span {
+  color: var(--color-muted);
+  font-size: 11px;
+}
+
+.history-bars {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 8px;
+  align-items: end;
+}
+
+.history-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.history-bar-wrap {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  width: 100%;
+  height: 56px;
+}
+
+.history-bar {
+  width: 55%;
+  max-width: 26px;
+  border-radius: 4px 4px 0 0;
+  background: var(--color-primary);
+  transition: height 0.2s ease;
+}
+
+.history-bar.empty {
+  background: var(--color-line);
+}
+
+.history-day {
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.history-day.today {
+  color: var(--color-primary);
+  font-weight: 650;
+}
+
+.history-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-line);
+}
+
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-ink-soft);
+  font-size: 11px;
+}
+
+.history-quality {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+}
+
+.history-quality.remembered {
+  background: var(--color-success-soft);
+  color: var(--color-success);
+}
+
+.history-quality.fuzzy {
+  background: var(--color-amber-soft);
+  color: var(--color-amber);
+}
+
+.history-quality.forgot {
+  background: #fdecec;
+  color: var(--color-danger);
+}
+
+.history-question {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-time {
+  flex: 0 0 auto;
+  color: var(--color-muted);
+  font-size: 10px;
+}
+
+.history-empty {
+  margin: 14px 0 0;
+  color: var(--color-muted);
+  font-size: 11px;
+  text-align: center;
 }
 
 @media (max-width: 720px) {

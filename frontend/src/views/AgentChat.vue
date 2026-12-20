@@ -2,7 +2,7 @@
 import { ref, onMounted, onActivated, nextTick, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppIcon from '../components/AppIcon.vue'
-import { confirmDraft, discardDraft, extractByFile, extractByUrl, agentChat } from '../api/agent'
+import { confirmDraft, discardDraft, extractByFile, extractByImage, extractByUrl, agentChat } from '../api/agent'
 import { getDueCards, getProgress } from '../api/review'
 import { me as currentUser, getAgentRule, updateAgentRule } from '../api/auth'
 import { getAllKnowledge } from '../api/knowledge'
@@ -421,31 +421,32 @@ const discard = async (draft) => {
   }
 }
 
-// 文件入口：解析器已经分好条，后端逐条评分后返回草稿
+// 文件入口：文档走解析器，图片走 DeepSeek 识图，再统一抽取成草稿
 const handleFile = async (event) => {
   const file = event.target.files[0]
   if (!file) return
   event.target.value = ''            // 清空，允许再选同一个文件
   if (sending.value) return
 
+  const isImage = file.type.startsWith('image/') || /\.(jpe?g|png|gif|webp)$/i.test(file.name)
   errorTip.value = ''
   sending.value = true
-  messages.value.push({ role: 'user', text: `上传文件：${file.name}`, drafts: [] })
+  messages.value.push({ role: 'user', text: `${isImage ? '上传图片' : '上传文件'}：${file.name}`, drafts: [] })
   scrollToBottom()
 
   try {
-    const result = await extractByFile(file)
+    const result = isImage ? await extractByImage(file) : await extractByFile(file)
     const items = result.items || []
     messages.value.push({
       role: 'agent',
       text: items.length === 0
-          ? '这个文件里没有能入库的内容。'
-          : `从文件里整理出 ${items.length} 条，看哪几条要入库：`,
+          ? (isImage ? '图片里没有识别出能入库的知识。' : '这个文件里没有能入库的内容。')
+          : `从${isImage ? '图片' : '文件'}里整理出 ${items.length} 条，看哪几条要入库：`,
       drafts: items.map(i => ({ ...i, state: 'pending' }))
     })
   } catch (e) {
-    console.error('文件抽取失败:', e)
-    errorTip.value = describeError(e, '文件抽取失败')
+    console.error('内容抽取失败:', e)
+    errorTip.value = describeError(e, isImage ? '图片识别失败' : '文件抽取失败')
   } finally {
     sending.value = false
     scrollToBottom()
@@ -563,7 +564,7 @@ const extractUrl = async (url) => {
       <input
           ref="fileInput"
           type="file"
-          accept=".md,.jsonl,.docx"
+          accept=".md,.jsonl,.docx,image/jpeg,image/png,image/gif,image/webp"
           style="display:none"
           @change="handleFile"
       />
@@ -596,7 +597,7 @@ const extractUrl = async (url) => {
       <div class="composer-box">
       <textarea
           v-model="input"
-          placeholder="粘贴一段对话或一个网址到这里"
+          placeholder="粘贴一段对话或一个网址到这里；也可以让你常用的 AI 用 Markdown 导出全部聊天上下文，再粘贴进来"
           @keydown.enter.exact.prevent="send"
           @keydown.enter.ctrl.prevent="input += '\n'"
       ></textarea>
@@ -610,7 +611,7 @@ const extractUrl = async (url) => {
             <div v-if="menuOpen" class="plus-menu">
               <button class="menu-item" type="button" @click="pickFile">
                 <span>上传文件</span>
-                <span class="menu-hint">.md / .jsonl / .docx</span>
+                <span class="menu-hint">.md / .jsonl / .docx / 图片</span>
               </button>
               <button class="menu-item" type="button" @click="clearChat">
                 <span>清空当前对话</span>

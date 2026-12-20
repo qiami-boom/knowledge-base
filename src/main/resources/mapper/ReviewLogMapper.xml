@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.3.0//EN"
+                 "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.example.kb.review.ReviewLogMapper">
+
+    <!--新增一条复习记录-->
+    <insert id="insert" parameterType="com.example.kb.review.ReviewLog"
+            useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO review_log(card_id, quality, reviewed_at)
+        VALUES (#{cardId}, #{quality}, #{reviewedAt})
+    </insert>
+
+    <!--最近 7 天按日期统计：reviewed_at 是 ISO 文本，字符串比较与时间比较一致-->
+    <select id="countByDay" resultType="java.util.Map">
+        SELECT substr(l.reviewed_at, 1, 10) AS day, COUNT(*) AS cnt
+        FROM review_log l
+        JOIN review_card c ON c.id = l.card_id
+        JOIN knowledge k ON k.id = c.knowledge_id
+        WHERE k.user_id = #{userId} AND l.reviewed_at &gt;= #{since}
+        GROUP BY substr(l.reviewed_at, 1, 10)
+    </select>
+
+    <!--最近复习记录：带上卡面题目和所属知识标题，按时间倒序-->
+    <select id="findRecent" resultType="java.util.Map">
+        SELECT l.id AS id,
+               l.card_id AS cardId,
+               c.knowledge_id AS knowledgeId,
+               c.question AS question,
+               k.title AS knowledgeTitle,
+               l.quality AS quality,
+               l.reviewed_at AS reviewedAt
+        FROM review_log l
+        JOIN review_card c ON c.id = l.card_id
+        JOIN knowledge k ON k.id = c.knowledge_id
+        WHERE k.user_id = #{userId}
+        ORDER BY l.reviewed_at DESC, l.id DESC
+        LIMIT #{limit}
+    </select>
+</mapper>

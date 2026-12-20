@@ -9,7 +9,6 @@ import com.example.kb.service.dto.ExtractUrlRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
-import jakarta.servlet.http.HttpServletRequest;
 
 import java.io.IOException;
 
@@ -22,11 +21,10 @@ public class ExtractController {
 
     @PostMapping
     public Result<ExtractResult> extract(@RequestBody ExtractRequest request,
-                                         HttpServletRequest httpRequest) {
+                                         @RequestAttribute("userId") Long userId) {
         if (request == null || request.text() == null || request.text().isBlank()) {
             throw new BusinessException(400, "待抽取的文本不能为空");
         }
-        Long userId = (Long) httpRequest.getAttribute("userId");
         return Result.success(extractService.extract(request.text(), userId));
     }
 
@@ -37,11 +35,10 @@ public class ExtractController {
      */
     @PostMapping("/url")
     public Result<ExtractResult> extractUrl(@RequestBody ExtractUrlRequest request,
-                                            HttpServletRequest httpRequest){
+                                            @RequestAttribute("userId") Long userId){
         if(request == null || request.url() == null || request.url().isBlank()){
             throw new BusinessException(400, "网址不能为空");
         }
-        Long userId = (Long) httpRequest.getAttribute("userId");
         return Result.success(extractService.extractUrl(request.url(), userId));
     }
 
@@ -54,11 +51,10 @@ public class ExtractController {
      */
     @PostMapping("/file")
     public Result<ExtractResult> extractFile(@RequestParam("file") MultipartFile file,
-                                             HttpServletRequest httpRequest) {
+                                             @RequestAttribute("userId") Long userId) {
         if (file.isEmpty()) {
             throw new BusinessException(400, "上传文件不能为空");
         }
-        Long userId = (Long) httpRequest.getAttribute("userId");
         try {
             return Result.success(extractService.extractFile(
                     file.getOriginalFilename(),
@@ -67,6 +63,25 @@ public class ExtractController {
             ));
         }catch (IOException e){
             throw new BusinessException(400, "文件读取失败", e);
+        }
+    }
+
+    /** 图片抽取：后端调用 DeepSeek 视觉模型识别图片文字，再抽成草稿 */
+    @PostMapping("/image")
+    public Result<ExtractResult> extractImage(@RequestParam("file") MultipartFile file,
+                                              @RequestAttribute("userId") Long userId) {
+        if (file.isEmpty()) {
+            throw new BusinessException(400, "上传图片不能为空");
+        }
+        try {
+            return Result.success(extractService.extractImage(
+                    file.getOriginalFilename(),
+                    file.getContentType(),
+                    file.getBytes(),
+                    userId
+            ));
+        } catch (IOException e) {
+            throw new BusinessException(400, "图片读取失败", e);
         }
     }
 }

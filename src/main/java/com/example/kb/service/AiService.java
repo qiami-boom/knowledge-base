@@ -22,9 +22,12 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 @Service
@@ -39,6 +42,10 @@ public class AiService {
 
     @Value("${ai.deepseek.model}")
     private String model;
+
+    /** 支持图片输入的视觉模型 */
+    @Value("${ai.deepseek.vision-model:deepseek-flash}")
+    private String visionModel;
 
     @Value("${ai.deepseek.timeout-seconds:30}")
     private int timeoutSeconds;
@@ -703,6 +710,70 @@ private String cleanJson(String raw) {
         } catch (Exception e) {
             log.warn("[Agent] 请求异常：{}", e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * 识图：把图片交给支持视觉的 DeepSeek 模型，返回图片内容的 Markdown 转写文本。
+     * 只负责"看图转文字"，抽成知识草稿仍由 ExtractService 走既有 extract 流程。
+     *
+     * @param imageBytes 图片二进制
+     * @param mimeType   图片 MIME（image/jpeg、image/png 等）
+     * @return 识别出的文本；失败返回空字符串
+     */
+    public String recognizeImage(byte[] imageBytes, String mimeType) {
+        try {
+            String dataUrl = "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(imageBytes);
+
+            Map<String, Object> requestBody = new HashMap<>();
+            requestBody.put("model", visionModel);
+
+            List<Map<String, Object>> content = new ArrayList<>();
+            content.add(Map.of("type", "text", "text", """
+                    你是学习笔记助手。请把图片中的所有文字、代码、公式、表格和图表信息尽可能完整、准确地转写为 Markdown。
+                    要求：
+                    1. 保留原有的标题层级、列表、代码块和表格结构
+                    2. 不要添加图片中没有的内容，也不要解释你做了什么
+                    3. 如果图片里没有可读文字，就用一两句话客观描述图片内容
+                    """));
+            content.add(Map.of("type", "image_url",
+                    "image_url", Map.of("url", dataUrl, "detail", "original")));
+
+            Map<String, Object> userMsg = new HashMap<>();
+            userMsg.put("role", "user");
+            userMsg.put("content", content);
+
+            requestBody.put("messages", List.of(userMsg));
+            requestBody.put("temperature", 0.1);
+
+            String jsonBody = mapper.writeValueAsString(requestBody);
+            MediaType JSON = MediaType.parse("application/json; charset=utf-8");
+            RequestBody body = RequestBody.create(jsonBody, JSON);
+            Request request = new Request.Builder()
+                    .url(baseUrl + "/chat/completions")
+                    .addHeader("Authorization", "Bearer " + apiKey)
+                    .addHeader("Content-Type", "application/json")
+                    .post(body)
+                    .build();
+
+            try (Response response = getOkHttpClient().newCall(request).execute()) {
+                if (!response.isSuccessful()) {
+                    String errorBody = response.body() != null ? response.body().string() : "无响应体";
+                    log.warn("[识图] DeepSeek 返回错误：HTTP {} {}", response.code(), errorBody);
+                    return "";
+                }
+                String respBody = response.body() != null ? response.body().string() : "";
+                JsonNode root = mapper.readTree(respBody);
+                JsonNode choices = root.get("choices");
+                if (choices == null || !choices.isArray() || choices.size() == 0) {
+                    log.warn("[识图] 响应缺少 choices 字段：{}", respBody);
+                    return "";
+                }
+                return choices.get(0).path("message").path("content").asText("");
+            }
+        } catch (Exception e) {
+            log.warn("[识图] 请求失败：{}", e.getMessage());
+            return "";
         }
     }
 

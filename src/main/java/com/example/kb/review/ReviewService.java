@@ -1,6 +1,8 @@
 package com.example.kb.review;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -11,6 +13,7 @@ import com.example.kb.entity.Knowledge;
 import com.example.kb.service.AiService;
 import com.example.kb.service.KnowledgeService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * 复习服务 —— 整条复习功能线的编排者（领班）
@@ -23,15 +26,18 @@ import org.springframework.stereotype.Service;
 public class ReviewService {
 
     private final ReviewCardMapper reviewCardMapper;
+    private final ReviewLogMapper reviewLogMapper;
     private final ReviewScheduler reviewScheduler;
     private final KnowledgeService knowledgeService;
     private final AiService aiService;
 
     public ReviewService(ReviewCardMapper reviewCardMapper,
+                         ReviewLogMapper reviewLogMapper,
                          ReviewScheduler reviewScheduler,
                          KnowledgeService knowledgeService,
                          AiService aiService) {
         this.reviewCardMapper = reviewCardMapper;
+        this.reviewLogMapper = reviewLogMapper;
         this.reviewScheduler = reviewScheduler;
         this.knowledgeService = knowledgeService;
         this.aiService = aiService;
@@ -123,6 +129,7 @@ public class ReviewService {
         return question;
     }
 
+    @Transactional
     public ReviewCard review(Long cardId, RecallQuality quality, Long userId) {
         ReviewCard reviewCard = reviewCardMapper.findById(cardId, userId);
         if (reviewCard == null) {
@@ -138,7 +145,49 @@ public class ReviewService {
         reviewCard.setNextReviewAt(nextReviewAt);
         reviewCard.setLastReviewedAt(now);
         reviewCardMapper.updateSchedule(reviewCard);
+
+        // 写一条复习日志，供最近 7 天统计与时间线使用
+        ReviewLog log = new ReviewLog();
+        log.setCardId(cardId);
+        log.setQuality(quality.name());
+        log.setReviewedAt(now);
+        reviewLogMapper.insert(log);
+
         return reviewCard;
+    }
+
+    /**
+     * 复习历史：补全最近 7 天（含今天）的每日次数，外加最近 10 条记录。
+     * 没有记录的日子补 0，前端柱状图才能画出完整的 7 列。
+     */
+    public ReviewHistory history(Long userId) {
+        LocalDate startDate = LocalDate.now().minusDays(6);
+
+        Map<String, Integer> counts = new HashMap<>();
+        for (Map<String, Object> row : reviewLogMapper.countByDay(userId, startDate.atStartOfDay())) {
+            counts.put(String.valueOf(row.get("day")), ((Number) row.get("cnt")).intValue());
+        }
+
+        List<ReviewHistory.DailyCount> daily = new ArrayList<>();
+        for (int i = 0; i < 7; i++) {
+            String day = startDate.plusDays(i).toString();
+            daily.add(new ReviewHistory.DailyCount(day, counts.getOrDefault(day, 0)));
+        }
+
+        List<ReviewHistory.HistoryItem> recent = new ArrayList<>();
+        for (Map<String, Object> row : reviewLogMapper.findRecent(userId, 10)) {
+            recent.add(new ReviewHistory.HistoryItem(
+                    ((Number) row.get("id")).longValue(),
+                    ((Number) row.get("cardId")).longValue(),
+                    ((Number) row.get("knowledgeId")).longValue(),
+                    String.valueOf(row.get("question")),
+                    String.valueOf(row.get("knowledgeTitle")),
+                    String.valueOf(row.get("quality")),
+                    row.get("reviewedAt") == null ? null : row.get("reviewedAt").toString()
+            ));
+        }
+
+        return new ReviewHistory(daily, recent);
     }
 
     /**

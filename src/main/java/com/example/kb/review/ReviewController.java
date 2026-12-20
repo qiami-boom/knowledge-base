@@ -3,7 +3,6 @@ package com.example.kb.review;
 import com.example.kb.config.BusinessException;
 import com.example.kb.config.Result;
 import io.swagger.v3.oas.annotations.Operation;
-import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,49 +22,51 @@ public class ReviewController {
     @Autowired
     private ReviewService reviewService;
 
-    /** 统一取拦截器写入的当前用户 id */
-    private Long uid(HttpServletRequest request) {
-        return (Long) request.getAttribute("userId");
-    }
-
     @Operation(summary = "获取待复习卡片")
     @GetMapping("/due")
-    public Result<List<ReviewCard>> due(HttpServletRequest httpRequest) {
-        return Result.success(reviewService.dueCards(uid(httpRequest)));
+    public Result<List<ReviewCard>> due(@RequestAttribute("userId") Long userId) {
+        return Result.success(reviewService.dueCards(userId));
     }
 
     @Operation(summary = "提交复习自评")
     @PostMapping("/{id}")
     public Result<ReviewCard> review(@PathVariable Long id,
                                      @RequestParam RecallQuality quality,
-                                     HttpServletRequest httpRequest) {
-        return Result.success(reviewService.review(id, quality, uid(httpRequest)));
+                                     @RequestAttribute("userId") Long userId) {
+        return Result.success(reviewService.review(id, quality, userId));
     }
 
     //新端点：为指定知识生成卡片(幂等，重复点不会花钱)
     @Operation(summary = "为指定知识生成复习卡（幂等）")
     @PostMapping("/cards/{knowledgeId}")
     public Result<List<ReviewCard>> createCards(@PathVariable Long knowledgeId,
-                                                HttpServletRequest httpRequest) {
-        return Result.success(reviewService.createCards(knowledgeId, uid(httpRequest)));
+                                                @RequestAttribute("userId") Long userId) {
+        return Result.success(reviewService.createCards(knowledgeId, userId));
     }
 
     @Operation(summary = "掌握现状：按阶段统计卡片数量")
     @GetMapping("/stats")
-    public Result<Map<String, Integer>> stats(HttpServletRequest httpRequest) {
-        return Result.success(reviewService.stageStats(uid(httpRequest)));
+    public Result<Map<String, Integer>> stats(@RequestAttribute("userId") Long userId) {
+        return Result.success(reviewService.stageStats(userId));
     }
 
     @Operation(summary = "每条知识的最高复习阶数")
     @GetMapping("/progress")
-    public Result<Map<Long, Integer>> progress(HttpServletRequest httpRequest) {
-        return Result.success(reviewService.progressMap(uid(httpRequest)));
+    public Result<Map<Long, Integer>> progress(@RequestAttribute("userId") Long userId) {
+        return Result.success(reviewService.progressMap(userId));
+    }
+
+    @Operation(summary = "最近 7 天复习统计与最近复习记录")
+    @GetMapping("/history")
+    public Result<ReviewHistory> history(@RequestAttribute("userId") Long userId) {
+        return Result.success(reviewService.history(userId));
     }
 
     @Operation(summary = "为某张卡实时生成一道选择题")
     @GetMapping("/cards/{cardId}/quiz")
-    public Result<ChoiceQuestion> quiz(@PathVariable Long cardId, HttpServletRequest httpRequest) {
-        ChoiceQuestion question = reviewService.generateQuiz(cardId, uid(httpRequest));
+    public Result<ChoiceQuestion> quiz(@PathVariable Long cardId,
+                                       @RequestAttribute("userId") Long userId) {
+        ChoiceQuestion question = reviewService.generateQuiz(cardId, userId);
         if (question == null) {
             throw new BusinessException(404, "复习卡不存在");
         }

@@ -4,15 +4,20 @@ import com.example.kb.config.Result;
 import com.example.kb.entity.Knowledge;
 import com.example.kb.mapper.KnowledgeMapper;
 import com.example.kb.review.ReviewService;
+import com.example.kb.service.KnowledgeExportService;
 import com.example.kb.service.KnowledgeService;
 import com.example.kb.service.dto.CondenseKnowledgeRequest;
 import com.example.kb.service.dto.KnowledgeRequest;
-import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.util.List;
 
 /**
@@ -32,62 +37,79 @@ public class KnowledgeController {
     @Autowired
     private ReviewService reviewService;
 
-    /** 统一取拦截器写入的当前用户 id */
-    private Long uid(HttpServletRequest request) {
-        return (Long) request.getAttribute("userId");
-    }
+    @Autowired
+    private KnowledgeExportService knowledgeExportService;
 
     @GetMapping
-    public Result<List<Knowledge>> getAll(HttpServletRequest httptRequest){
-        return Result.success(knowledgeService.findAll(uid(httptRequest)));
+    public Result<List<Knowledge>> getAll(@RequestAttribute("userId") Long userId){
+        return Result.success(knowledgeService.findAll(userId));
     }
 
     @GetMapping("/{id}")
-    public Result<Knowledge> findById(@PathVariable Long id,HttpServletRequest httpRequest){
-        Knowledge knowledge = knowledgeService.findById(id, uid(httpRequest));
+    public Result<Knowledge> findById(@PathVariable Long id,
+                                      @RequestAttribute("userId") Long userId){
+        Knowledge knowledge = knowledgeService.findById(id, userId);
         return Result.success(knowledge);
+    }
+
+    /**
+     * 导出当前用户全部正式知识为 Markdown ZIP。
+     * 响应是文件流不是 JSON，因此不包 Result 信封，前端用 blob 接收。
+     */
+    @GetMapping("/export")
+    public ResponseEntity<byte[]> export(@RequestAttribute("userId") Long userId) {
+        byte[] zip = knowledgeExportService.exportZip(userId);
+        String fileName = "knowledge-base-" + LocalDate.now() + ".zip";
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        ContentDisposition.attachment().filename(fileName).build().toString())
+                .contentType(MediaType.parseMediaType("application/zip"))
+                .contentLength(zip.length)
+                .body(zip);
     }
 
     @PostMapping//@Valid 表示“让 Spring 对这个 DTO 执行字段校验”。如果没有 @Valid，字段上的 @NotBlank 等规则不会生效
     public Result<Knowledge> add(@Valid @RequestBody KnowledgeRequest request,
-                                 HttpServletRequest httpRequest) {
-        return Result.success(knowledgeService.add(request, uid(httpRequest)));
+                                 @RequestAttribute("userId") Long userId) {
+        return Result.success(knowledgeService.add(request, userId));
     }
 
     @PutMapping("/{id}")
     public Result<Knowledge> update(@PathVariable Long id,
                                     @Valid @RequestBody KnowledgeRequest request,
-                                    HttpServletRequest httpRequest){
-        return Result.success(knowledgeService.update(id,request, uid(httpRequest)));
+                                    @RequestAttribute("userId") Long userId){
+        return Result.success(knowledgeService.update(id,request, userId));
     }
 
     @PostMapping("/{id}/condense")
     public Result<Knowledge> condense(
             @PathVariable Long id,
             @RequestBody(required = false) CondenseKnowledgeRequest request,
-            HttpServletRequest httpRequest) {
+            @RequestAttribute("userId") Long userId) {
         boolean keepOriginal = request != null && request.shouldKeepOriginal();
         return Result.success(knowledgeService.condense(
                 id,
                 keepOriginal,
-                uid(httpRequest)
+                userId
         ));
     }
 
     @PostMapping("/{id}/tags/generate")
-    public Result<Knowledge> generateTags(@PathVariable Long id, HttpServletRequest httpRequest) {
-        return Result.success(knowledgeService.generateTags(id, uid(httpRequest)));
+    public Result<Knowledge> generateTags(@PathVariable Long id,
+                                          @RequestAttribute("userId") Long userId) {
+        return Result.success(knowledgeService.generateTags(id, userId));
     }
 
     @DeleteMapping("/{id}")
-    public Result<Void> delete(@PathVariable Long id, HttpServletRequest httpRequest){
-        knowledgeService.delete(id, uid(httpRequest));
+    public Result<Void> delete(@PathVariable Long id,
+                               @RequestAttribute("userId") Long userId){
+        knowledgeService.delete(id, userId);
         return Result.success();
     }
 
     @PostMapping("/{id}/confirm")
-    public Result<Void> confirm(@PathVariable Long id, HttpServletRequest httpRequest) {
-        Long userId = uid(httpRequest);
+    public Result<Void> confirm(@PathVariable Long id,
+                                @RequestAttribute("userId") Long userId) {
         knowledgeService.confirmDraft(id, userId);
 
         // 入库后顺手建复习卡，补上"存了却不会复习"的断裂。
@@ -98,12 +120,13 @@ public class KnowledgeController {
             log.warn("自动建卡失败，不影响入库：{}", e.getMessage());
         }
 
-        return Result.success(null);
+        return Result.success();
     }
 
     @PostMapping("/{id}/discard")
-    public Result<Void> discard(@PathVariable Long id, HttpServletRequest httpRequest) {
-        knowledgeService.discardDraft(id, uid(httpRequest));
-        return Result.success(null);
+    public Result<Void> discard(@PathVariable Long id,
+                                @RequestAttribute("userId") Long userId) {
+        knowledgeService.discardDraft(id, userId);
+        return Result.success();
     }
 }

@@ -14,6 +14,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Service
@@ -127,5 +128,32 @@ public class ExtractService {
             drafts.add(k);
         }
         return saveDrafts(drafts, batchId,userId);
+    }
+
+    /** 图片：先调视觉模型识别成文本，再走与粘贴文本相同的抽取流程 */
+    public ExtractResult extractImage(String filename, String contentType, byte[] imageBytes, Long userId) {
+        String mimeType = resolveImageMimeType(filename, contentType);
+        if (mimeType == null) {
+            throw new BusinessException(400, "仅支持 JPEG、PNG、GIF、WebP 图片");
+        }
+        String text = aiService.recognizeImage(imageBytes, mimeType);
+        if (text == null || text.isBlank()) {
+            throw new BusinessException(502, "AI 没有识别出图片内容，请稍后重试");
+        }
+        return extract(text, userId);
+    }
+
+    /** 按扩展名优先、Content-Type 兜底判断图片类型；不支持的格式返回 null */
+    private String resolveImageMimeType(String filename, String contentType) {
+        String lowerName = filename == null ? "" : filename.toLowerCase(Locale.ROOT);
+        if (lowerName.endsWith(".jpg") || lowerName.endsWith(".jpeg")) return "image/jpeg";
+        if (lowerName.endsWith(".png")) return "image/png";
+        if (lowerName.endsWith(".gif")) return "image/gif";
+        if (lowerName.endsWith(".webp")) return "image/webp";
+        String type = contentType == null ? "" : contentType.toLowerCase(Locale.ROOT);
+        return switch (type) {
+            case "image/jpeg", "image/png", "image/gif", "image/webp" -> type;
+            default -> null;
+        };
     }
 }

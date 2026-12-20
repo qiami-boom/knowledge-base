@@ -1,6 +1,6 @@
 <script setup>
 import { ref, onMounted, computed, watch } from 'vue'
-import { getAllKnowledge, addKnowledge, importKnowledge, condenseKnowledge } from '../api/knowledge'
+import { getAllKnowledge, addKnowledge, importKnowledge, condenseKnowledge, exportKnowledge } from '../api/knowledge'
 import { getStats } from '../api/review'
 import { describeError } from '../utils/error'
 import KnowledgeCard from '../components/KnowledgeCard.vue'
@@ -20,6 +20,7 @@ const pageSize = 8
 const showForm = ref(false)
 const fileInput = ref(null)
 const importing = ref(false)
+const exporting = ref(false)
 const saving = ref(false)
 const condensingId = ref(null)
 const condenseTarget = ref(null)
@@ -171,6 +172,30 @@ const handleImport = async (event) => {
   }
 }
 
+const handleExport = async () => {
+  if (exporting.value) return
+  exporting.value = true
+  try {
+    const response = await exportKnowledge()
+    const disposition = response.headers?.['content-disposition'] || ''
+    const matched = disposition.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i)
+    const filename = matched ? decodeURIComponent(matched[1]) : 'knowledge-base.zip'
+    const url = URL.createObjectURL(response.data)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  } catch (error) {
+    console.error('导出失败:', error)
+    alert(`导出失败：${describeError(error, '请稍后重试')}`)
+  } finally {
+    exporting.value = false
+  }
+}
+
 const handleCondense = (item) => {
   if (condensingId.value) return
   condenseTarget.value = item
@@ -222,6 +247,10 @@ const cancelCondense = () => {
           <AppIcon name="search" :size="16" />
           <input v-model="searchQuery" type="search" placeholder="搜索标题、标签或内容" />
         </label>
+        <button class="btn btn-ghost" type="button" :disabled="exporting" @click="handleExport">
+          <AppIcon name="download" :size="16" />
+          {{ exporting ? '导出中' : '导出' }}
+        </button>
         <button class="btn btn-ghost" type="button" :disabled="importing" @click="fileInput.click()">
           <AppIcon name="file" :size="16" />
           {{ importing ? '导入中' : '导入' }}

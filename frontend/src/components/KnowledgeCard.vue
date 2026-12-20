@@ -31,8 +31,25 @@ const formatDate = (dateStr) => {
   }).format(date)
 }
 
+// 把 Markdown 标记去掉，只保留适合卡片展示的纯文本
+const stripMarkdown = (text) => text
+  .replace(/```[\s\S]*?```/g, ' ')
+  .replace(/`([^`]*)`/g, '$1')
+  .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  .replace(/^#{1,6}\s+/gm, '')
+  .replace(/^>\s?/gm, '')
+  .replace(/^\s*[-*+]\s+/gm, '')
+  .replace(/^\s*\d+\.\s+/gm, '')
+  .replace(/\*/g, '')
+  .replace(/\s+/g, ' ')
+  .trim()
+
 const excerpt = computed(() => {
-  const text = props.knowledge.content || props.knowledge.personalNote || '还没有正文内容'
+  // 优先后端生成的摘要；没有摘要时再退化到剥离 Markdown 后的正文
+  const summary = (props.knowledge.summary || '').replace(/\s+/g, ' ').trim()
+  const raw = props.knowledge.content || props.knowledge.personalNote || ''
+  const text = summary || stripMarkdown(raw) || '还没有正文内容'
   return text.length > 92 ? `${text.substring(0, 92)}…` : text
 })
 </script>
