@@ -58,6 +58,9 @@ public class ImportService {
             ScoreResult result = aiService.scoreKnowledge(knowledge);
             knowledge.setAiScore(result.score());
             knowledge.setSummary(result.summary());
+            if (result.majorCategory() != null && !result.majorCategory().isBlank()) {
+                knowledge.setCategory(result.majorCategory());
+            }
             if (result.tags() != null && !result.tags().isEmpty()) {
                 knowledge.setTags(String.join(",", result.tags()));
             }
@@ -74,8 +77,8 @@ public class ImportService {
             if (title != null && !title.isBlank()) {
                 knowledge.setTitle(title.length() > 40 ? title.substring(0, 40) : title);
             }
-            log.info("[导入] category={}, score={}, why={}, general={}, title={}, reason={}",
-                    result.category(), result.score(), result.why(), result.general(),
+            log.info("[导入] category={}, majorCategory={}, score={}, why={}, general={}, title={}, reason={}",
+                    result.category(), result.majorCategory(), result.score(), result.why(), result.general(),
                     knowledge.getTitle(), result.reason());//日志,
         }
         // 第二趟：把这一批 KNOWLEDGE 交给 AI 排序，只让前 20% 保留 5 星

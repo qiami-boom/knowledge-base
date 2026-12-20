@@ -30,15 +30,19 @@ onMounted(load)
       class="review-banner"
       :class="{ done: !loading && !errorMsg && count === 0 }"
   >
+    <span class="review-icon"><AppIcon name="review" :size="20" /></span>
+
     <div class="review-copy">
-      <p class="eyebrow">TODAY · REVIEW</p>
-      <h2>{{ count > 0 ? '把今天该记住的留下' : '今天的复习已经完成' }}</h2>
+      <div class="review-title-row">
+        <h2>{{ count > 0 ? '今天有知识需要复习' : '今天的复习已经完成' }}</h2>
+        <span v-if="!loading && !errorMsg && count > 0" class="review-count">{{ count }} 张待复习</span>
+      </div>
       <p v-if="loading" class="sub">正在统计待复习卡片…</p>
       <p v-else-if="errorMsg" class="sub error">
         {{ errorMsg }}
         <button class="retry" type="button" @click="load">重试</button>
       </p>
-      <p v-else-if="count > 0" class="sub">先完成到期卡片，再继续整理新的知识。</p>
+      <p v-else-if="count > 0" class="sub">先主动回忆，再翻看答案；每次自评都会决定下次出现的时间。</p>
       <p v-else class="sub">可以继续整理新知识，或者再回看一轮。</p>
     </div>
 
@@ -46,159 +50,154 @@ onMounted(load)
       <span v-for="index in 7" :key="index" :class="{ active: index <= 3, current: index === 4 }"></span>
     </div>
 
-    <div class="review-action">
-      <div v-if="count > 0" class="review-count">
-        <strong>{{ count }}</strong>
-        <span>等待复习</span>
-      </div>
-      <router-link
-          v-if="!loading && !errorMsg"
-          to="/review"
-          class="review-link"
-      >
-        {{ count > 0 ? '开始复习' : '再看看' }}
-        <AppIcon name="arrow-left" :size="15" />
-      </router-link>
-    </div>
+    <router-link
+        v-if="!loading && !errorMsg"
+        to="/review"
+        class="review-link"
+    >
+      {{ count > 0 ? '开始复习' : '再看看' }}
+      <AppIcon name="arrow-right" :size="15" />
+    </router-link>
   </section>
 </template>
 
 <style scoped>
 .review-banner {
-  min-height: 126px;
+  min-height: 94px;
   display: flex;
   align-items: center;
-  gap: 25px;
-  padding: 23px 25px;
-  border: 1px solid #294775;
-  border-radius: var(--radius-md);
-  background: #1d355f;
-  color: #f6f9ff;
-  box-shadow: 0 8px 20px rgba(29, 53, 95, 0.14);
+  gap: 18px;
+  padding: 18px 20px;
+  border: 1px solid #dbe7ff;
+  border-radius: 10px;
+  background: #f3f7ff;
+  color: var(--color-ink);
 }
 
 .review-banner.done {
   border-color: var(--color-line);
-  background: var(--color-surface);
-  color: var(--color-ink);
-  box-shadow: none;
+  background: var(--color-surface-soft);
+}
+
+.review-icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: #dce8ff;
+  color: #356df3;
+}
+
+.review-banner.done .review-icon {
+  background: #e8edf4;
+  color: #748096;
 }
 
 .review-copy {
-  width: 330px;
-  flex-shrink: 0;
+  flex: 1;
+  min-width: 0;
 }
 
-.eyebrow {
-  margin-bottom: 8px;
-  color: #8faee6;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.13em;
-}
-
-.review-banner.done .eyebrow {
-  color: var(--color-primary);
+.review-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 h2 {
-  font-size: 20px;
-  font-weight: 680;
-  line-height: 1.35;
+  margin: 0;
+  color: #263044;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.review-count {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #356df3;
+  font-size: 11px;
+  font-weight: 650;
 }
 
 .sub {
-  margin-top: 7px;
-  color: #b6c6df;
-  font-size: 11px;
-}
-
-.review-banner.done .sub {
-  color: var(--color-muted);
+  margin: 5px 0 0;
+  color: #6d7a8d;
+  font-size: 12px;
+  line-height: 1.55;
 }
 
 .sub.error {
-  color: #ffd6d3;
+  color: var(--color-danger);
 }
 
 .retry {
   margin-left: 8px;
-  border: 0;
-  border-radius: 4px;
-  padding: 3px 8px;
-  background: rgba(255, 255, 255, 0.13);
-  color: inherit;
+  padding: 2px 8px;
+  border: 1px solid #d8e4fb;
+  border-radius: 6px;
+  background: #ffffff;
+  color: #356df3;
   cursor: pointer;
-  font-size: 9px;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .review-progress {
-  flex: 1;
+  width: 180px;
   display: flex;
-  gap: 7px;
+  gap: 6px;
+  flex-shrink: 0;
 }
 
 .review-progress span {
   flex: 1;
-  height: 7px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.12);
+  height: 6px;
+  border-radius: 999px;
+  background: #dfe7f5;
 }
 
 .review-progress span.active {
-  background: #7098e8;
+  background: #9ab8ff;
 }
 
 .review-progress span.current {
-  background: #c89543;
+  background: #f4b35e;
 }
 
 .review-banner.done .review-progress span {
-  background: #edf0f4;
-}
-
-.review-action {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.review-count {
-  display: grid;
-  justify-items: end;
-}
-
-.review-count strong {
-  font-size: 26px;
-  font-weight: 680;
-}
-
-.review-count span {
-  color: #aebed6;
-  font-size: 9px;
+  background: #dfe5ee;
 }
 
 .review-link {
-  height: 41px;
+  min-height: 38px;
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 0 19px;
-  border-radius: 7px;
-  background: #fff;
-  color: #2453a8;
+  gap: 6px;
+  padding: 0 15px;
+  border-radius: 8px;
+  background: #356df3;
+  color: #ffffff;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
   text-decoration: none;
+  white-space: nowrap;
+  box-shadow: 0 6px 14px rgba(53, 109, 243, 0.18);
 }
 
-.review-link .app-icon {
-  transform: rotate(180deg);
+.review-link:hover {
+  background: #2558d4;
 }
 
 .review-banner.done .review-link {
-  border: 1px solid var(--color-line);
+  border: 1px solid var(--color-line-strong);
+  background: #ffffff;
   color: var(--color-ink-soft);
+  box-shadow: none;
 }
 
 @media (max-width: 900px) {
@@ -208,28 +207,33 @@ h2 {
   }
 
   .review-copy {
-    width: 100%;
+    flex-basis: calc(100% - 60px);
   }
 
   .review-progress {
-    min-width: 220px;
+    width: 100%;
+    order: 3;
+  }
+
+  .review-link {
+    margin-left: auto;
   }
 }
 
 @media (max-width: 560px) {
   .review-banner {
-    gap: 16px;
-    padding: 20px;
+    gap: 14px;
+    padding: 16px;
   }
 
   .review-progress {
-    width: 100%;
-    flex-basis: 100%;
+    min-width: 0;
   }
 
-  .review-action {
+  .review-link {
     width: 100%;
-    justify-content: space-between;
+    justify-content: center;
+    order: 4;
   }
 }
 </style>

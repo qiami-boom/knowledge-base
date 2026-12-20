@@ -8,6 +8,7 @@ import com.example.kb.entity.Knowledge;
 import com.example.kb.knowledge_tag.service.TagServer;
 import com.example.kb.mapper.KnowledgeMapper;
 import com.example.kb.service.dto.KnowledgeAiEditResult;
+import com.example.kb.service.dto.KnowledgeClassification;
 import com.example.kb.service.dto.KnowledgeRequest;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -186,7 +187,8 @@ public class KnowledgeService {
     }
 
     /**
-     * 为已有知识重新生成标签，用于补齐导入或历史数据。
+     * 为已有知识重新生成标签，并在一轮 AI 调用里同时补全缺失的大分类。
+     * 已经有分类的知识只更新标签，不覆盖用户原来的分类。
      */
     public Knowledge generateTags(Long id, Long userId) {
         Knowledge knowledge = findById(id, userId);
@@ -194,12 +196,31 @@ public class KnowledgeService {
             throw new BusinessException(400, "只有已入库的知识可以生成标签");
         }
 
-        List<String> tags = tagServer.tag(tagContent(knowledge), id);
-        if (tags.isEmpty()) {
-            throw new BusinessException(502, "AI 没有生成有效标签，请稍后重试");
+        KnowledgeClassification classification = aiService.classifyKnowledge(tagContent(knowledge));
+        if (classification == null
+                || ((classification.category() == null || classification.category().isBlank())
+                && (classification.tags() == null || classification.tags().isEmpty()))) {
+            throw new BusinessException(502, "AI 没有生成有效分类或标签，请稍后重试");
         }
 
-        knowledge.setTags(String.join(",", tags));
+        boolean changed = false;
+        if (classification.tags() != null && !classification.tags().isEmpty()) {
+            List<String> linked = tagServer.linkTags(classification.tags(), id);
+            if (!linked.isEmpty()) {
+                knowledge.setTags(String.join(",", linked));
+                changed = true;
+            }
+        }
+        if ((knowledge.getCategory() == null || knowledge.getCategory().isBlank())
+                && classification.category() != null
+                && !classification.category().isBlank()) {
+            knowledge.setCategory(classification.category());
+            changed = true;
+        }
+        if (!changed) {
+            throw new BusinessException(502, "AI 没有生成有效分类或标签，请稍后重试");
+        }
+
         knowledge.setUpdatedAt(LocalDateTime.now());
         knowledgeMapper.update(knowledge);
         return knowledge;
@@ -284,19 +305,39 @@ public class KnowledgeService {
 
     private void applyAiTagsIfEmpty(Knowledge knowledge) {
         try {
-            List<String> tags;
-            if (knowledge.getTags() != null && !knowledge.getTags().isBlank()) {
-                tags = tagServer.linkTags(parseTags(knowledge.getTags()), knowledge.getId());
-            } else {
-                tags = tagServer.tag(tagContent(knowledge), knowledge.getId());
+            boolean tagsMissing = knowledge.getTags() == null || knowledge.getTags().isBlank();
+            boolean categoryMissing = knowledge.getCategory() == null || knowledge.getCategory().isBlank();
+
+            if (!tagsMissing) {
+                tagServer.linkTags(parseTags(knowledge.getTags()), knowledge.getId());
             }
-            if (!tags.isEmpty()) {
-                knowledge.setTags(String.join(",", tags));
+            if (!tagsMissing && !categoryMissing) {
+                return;
+            }
+
+            KnowledgeClassification classification = aiService.classifyKnowledge(tagContent(knowledge));
+            if (classification == null) {
+                return;
+            }
+
+            boolean changed = false;
+            if (categoryMissing && classification.category() != null && !classification.category().isBlank()) {
+                knowledge.setCategory(classification.category());
+                changed = true;
+            }
+            if (tagsMissing && classification.tags() != null && !classification.tags().isEmpty()) {
+                List<String> linked = tagServer.linkTags(classification.tags(), knowledge.getId());
+                if (!linked.isEmpty()) {
+                    knowledge.setTags(String.join(",", linked));
+                    changed = true;
+                }
+            }
+            if (changed) {
                 knowledge.setUpdatedAt(LocalDateTime.now());
                 knowledgeMapper.update(knowledge);
             }
         } catch (Exception e) {
-            log.warn("自动生成标签失败，知识卡仍保留：id={}, reason={}",
+            log.warn("自动补全分类或标签失败，知识卡仍保留：id={}, reason={}",
                     knowledge.getId(), e.getMessage());
         }
     }

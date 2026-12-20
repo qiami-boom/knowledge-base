@@ -1,5 +1,7 @@
 <script setup>
 import { computed } from 'vue'
+import AppIcon from './AppIcon.vue'
+import { getCategoryStyle } from '../utils/categoryStyle'
 
 const props = defineProps({
   knowledge: {
@@ -13,6 +15,8 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['condense'])
+
+const categoryStyle = computed(() => getCategoryStyle(props.knowledge.category))
 
 const scoreClass = computed(() => {
   const score = Number(props.knowledge.aiScore || 0)
@@ -50,186 +54,257 @@ const excerpt = computed(() => {
   const summary = (props.knowledge.summary || '').replace(/\s+/g, ' ').trim()
   const raw = props.knowledge.content || props.knowledge.personalNote || ''
   const text = summary || stripMarkdown(raw) || '还没有正文内容'
-  return text.length > 92 ? `${text.substring(0, 92)}…` : text
+  return text.length > 108 ? `${text.substring(0, 108)}…` : text
 })
 </script>
 
 <template>
-  <article class="knowledge-row">
+  <article class="knowledge-card">
+    <header class="card-head">
+      <span class="category-icon" :class="categoryStyle.tone">
+        <AppIcon :name="categoryStyle.icon" :size="15" />
+      </span>
+      <span class="category-label">{{ knowledge.category || '未分类' }}</span>
+      <span v-if="knowledge.status === 'DRAFT'" class="draft-chip">草稿</span>
+      <time class="card-date">{{ formatDate(knowledge.createdAt) }}</time>
+    </header>
+
     <router-link
-        class="knowledge-main"
+        class="card-main"
         :to="`/detail/${knowledge.id}`"
         :aria-label="`打开知识：${knowledge.title}`"
     >
-      <div class="knowledge-top">
-        <span class="category-chip">{{ knowledge.category || '未分类' }}</span>
-        <span v-if="knowledge.status === 'DRAFT'" class="draft-chip">草稿</span>
-        <time class="knowledge-date">{{ formatDate(knowledge.createdAt) }}</time>
-      </div>
       <h3>{{ knowledge.title }}</h3>
       <p>{{ excerpt }}</p>
-      <div v-if="knowledge.tags" class="knowledge-tags">
-        <span v-for="tag in knowledge.tags.split(',').slice(0, 4)" :key="tag">
-          #{{ tag.trim() }}
-        </span>
-      </div>
     </router-link>
-    <div class="knowledge-side">
-      <span class="score" :class="scoreClass">
-        <i></i>
-        AI {{ knowledge.aiScore || 0 }}
-      </span>
-      <button
-          class="ai-action"
-          type="button"
-          :disabled="condensing"
-          @click="emit('condense', knowledge)"
-      >
-        {{ condensing ? '精简中…' : 'AI 精简' }}
-      </button>
-      <router-link class="open-hint" :to="`/detail/${knowledge.id}`">查看详情</router-link>
+
+    <div v-if="knowledge.tags" class="card-tags">
+      <span v-for="tag in knowledge.tags.split(',').slice(0, 4)" :key="tag">#{{ tag.trim() }}</span>
     </div>
+
+    <footer class="card-footer">
+      <span class="score" :class="scoreClass"><i></i>AI {{ knowledge.aiScore || 0 }}</span>
+      <div class="card-actions">
+        <button
+            class="ai-action"
+            type="button"
+            :disabled="condensing"
+            @click="emit('condense', knowledge)"
+        >
+          {{ condensing ? '精简中…' : 'AI 精简' }}
+        </button>
+        <router-link class="detail-link" :to="`/detail/${knowledge.id}`">
+          <span>查看</span>
+          <AppIcon name="arrow-right" :size="14" />
+        </router-link>
+      </div>
+    </footer>
   </article>
 </template>
 
 <style scoped>
-.knowledge-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 96px;
-  gap: 20px;
-  align-items: center;
-  min-height: 96px;
-  padding: 16px 8px;
-  border-bottom: 1px solid var(--color-line);
-  transition: background 0.16s ease, padding 0.16s ease;
-}
-
-.knowledge-row:hover,
-.knowledge-row:focus-within {
-  padding-right: 10px;
-  padding-left: 12px;
-  background: #fbfcfe;
-}
-
-.knowledge-main {
+.knowledge-card {
   min-width: 0;
+  min-height: 224px;
+  display: flex;
+  flex-direction: column;
+  padding: 17px 18px 14px;
+  border: 1px solid #e5eaf2;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(45, 63, 93, 0.04);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease, transform 0.18s ease;
+}
+
+.knowledge-card:hover,
+.knowledge-card:focus-within {
+  border-color: #cfdcf4;
+  box-shadow: 0 10px 26px rgba(57, 83, 131, 0.08);
+  transform: translateY(-2px);
+}
+
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.category-icon {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 8px;
+}
+
+.category-icon.blue {
+  background: #dce8ff;
+  color: #356df3;
+}
+
+.category-icon.sky {
+  background: #dff3ff;
+  color: #2381b4;
+}
+
+.category-icon.indigo {
+  background: #e4e8ff;
+  color: #5363cd;
+}
+
+.category-icon.violet {
+  background: #ece4ff;
+  color: #7655c8;
+}
+
+.category-icon.amber {
+  background: #fff0d8;
+  color: #b47416;
+}
+
+.category-icon.rose {
+  background: #ffe4e9;
+  color: #c45670;
+}
+
+.category-icon.slate {
+  background: #e9edf3;
+  color: #657185;
+}
+
+.category-label {
+  color: #566174;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.draft-chip {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #fff2df;
+  color: #a66512;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.card-date {
+  margin-left: auto;
+  color: #9aa3b2;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.card-main {
+  display: block;
+  margin-top: 13px;
   color: inherit;
   text-decoration: none;
 }
 
-.knowledge-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 7px;
-}
-
-.category-chip,
-.draft-chip {
-  padding: 2px 7px;
-  border-radius: 4px;
-  background: var(--color-primary-soft);
-  color: #3562c8;
-  font-size: 9px;
-  font-weight: 650;
-}
-
-.draft-chip {
-  background: var(--color-amber-soft);
-  color: var(--color-amber);
-}
-
-.knowledge-date {
-  color: var(--color-muted);
-  font-size: 9px;
-}
-
 h3 {
+  display: -webkit-box;
+  min-height: 46px;
+  margin: 0;
   overflow: hidden;
-  color: var(--color-ink);
-  font-size: 14px;
+  color: #222a37;
+  font-size: 16px;
   font-weight: 650;
   line-height: 1.45;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 p {
-  margin-top: 6px;
+  display: -webkit-box;
+  margin: 7px 0 0;
   overflow: hidden;
-  color: #748093;
-  font-size: 10px;
-  line-height: 1.55;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  color: #727e90;
+  font-size: 12px;
+  line-height: 1.68;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
 }
 
-.knowledge-tags {
+.card-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
+  gap: 6px;
+  margin-top: 11px;
 }
 
-.knowledge-tags span {
-  color: #8b95a4;
-  font-size: 9px;
+.card-tags span {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #f4f6fa;
+  color: #7a8495;
+  font-size: 11px;
 }
 
-.knowledge-side {
-  display: grid;
-  justify-items: end;
-  gap: 9px;
+.card-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 13px;
+  border-top: 1px solid #edf0f5;
+}
+
+.card-tags + .card-footer {
+  margin-top: 13px;
 }
 
 .score {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: #647185;
-  font-size: 10px;
+  color: #637085;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .score i {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: #7d91bd;
+  background: #aab4c2;
 }
 
 .score.high i {
-  background: var(--color-primary);
+  background: #356df3;
 }
 
 .score.mid i {
-  background: #6a9b7c;
+  background: #efa63f;
 }
 
 .score.low i {
-  background: #c69a59;
+  background: #b3bbc7;
 }
 
-.open-hint {
-  color: #a1aab7;
-  font-size: 9px;
-  text-decoration: none;
+.card-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: auto;
 }
 
 .ai-action {
-  min-height: 26px;
+  min-height: 28px;
   padding: 0 9px;
-  border: 1px solid #cad7f5;
-  border-radius: 5px;
-  background: var(--color-primary-soft);
-  color: #3562c8;
+  border: 1px solid #d9e5fb;
+  border-radius: 6px;
+  background: #f5f8ff;
+  color: #356df3;
   cursor: pointer;
-  font-size: 9px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .ai-action:hover:not(:disabled) {
-  border-color: var(--color-primary);
-  background: #e3edff;
+  border-color: #b9d0fc;
+  background: #eaf2ff;
 }
 
 .ai-action:disabled {
@@ -237,24 +312,28 @@ p {
   opacity: 0.6;
 }
 
-@media (max-width: 720px) {
-  .knowledge-row {
-    grid-template-columns: minmax(0, 1fr) 64px;
-    gap: 10px;
-    min-height: 88px;
-    padding: 14px 4px;
+.detail-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #356df3;
+  font-size: 11px;
+  font-weight: 650;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.detail-link:hover {
+  color: #2558d4;
+}
+
+@media (max-width: 560px) {
+  .knowledge-card {
+    min-height: 0;
   }
 
-  .knowledge-row:hover {
-    padding: 14px 4px;
-  }
-
-  p {
-    max-width: 70vw;
-  }
-
-  .open-hint {
-    display: none;
+  h3 {
+    min-height: 0;
   }
 }
 </style>

@@ -12,5 +12,6 @@ import java.util.List;
  * @param general
  */
 public record ExtractItem(String title, String content, String reason, Boolean why,
-                          Boolean general, String summary, List<String> tags) {
+                          Boolean general, String summary, List<String> tags,
+                          String majorCategory) {
 }

@@ -11,9 +11,9 @@ const loggingOut = ref(false)
 const viewKey = ref(0)
 
 const navigation = [
-  { name: 'chat', label: '对话', icon: 'chat', to: '/chat' },
-  { name: 'list', label: '知识库', icon: 'library', to: '/' },
-  { name: 'review', label: '今日复习', icon: 'review', to: '/review' }
+  { name: 'chat', label: '对话', icon: 'chat', tone: 'blue', to: '/chat' },
+  { name: 'list', label: '知识库', icon: 'library', tone: 'violet', to: '/' },
+  { name: 'review', label: '今日复习', icon: 'review', tone: 'orange', to: '/review' }
 ]
 
 watch(() => route.name, (name) => {
@@ -43,10 +43,9 @@ const logout = async () => {
     <aside v-if="!route.meta.hideHeader" class="app-sidebar">
       <router-link class="app-brand" to="/">
         <span class="app-brand-name">个人知识库</span>
-        <span class="app-brand-sub">Personal research desk</span>
       </router-link>
 
-      <div class="nav-label">Workspace</div>
+      <div class="nav-label">工作区</div>
       <nav class="sidebar-nav" aria-label="主要导航">
         <router-link
             v-for="item in navigation"
@@ -54,7 +53,7 @@ const logout = async () => {
             :to="item.to"
             class="nav-item"
         >
-          <AppIcon :name="item.icon" />
+          <span class="nav-icon" :class="item.tone"><AppIcon :name="item.icon" :size="17" /></span>
           <span>{{ item.label }}</span>
         </router-link>
       </nav>
@@ -62,12 +61,11 @@ const logout = async () => {
       <div class="sidebar-context">
         <span class="context-label">当前空间</span>
         <strong>我的知识工作台</strong>
-        <span>所有内容按账号隔离</span>
       </div>
 
       <div class="sidebar-footer">
         <div class="sidebar-user">
-          <span class="avatar">ME</span>
+          <span class="avatar">我</span>
           <span>
             <strong>个人空间</strong>
             <small>已安全登录</small>
@@ -102,7 +100,7 @@ const logout = async () => {
           :to="item.to"
           class="mobile-nav-item"
       >
-        <AppIcon :name="item.icon" :size="19" />
+        <span class="mobile-nav-icon" :class="item.tone"><AppIcon :name="item.icon" :size="17" /></span>
         <span>{{ item.label }}</span>
       </router-link>
     </nav>
@@ -113,110 +111,126 @@ const logout = async () => {
 .app-shell {
   min-height: 100vh;
   display: flex;
-  background: var(--color-canvas);
+  background: var(--color-surface);
+  color: var(--color-ink);
 }
 
 .app-sidebar {
   position: sticky;
   top: 0;
-  width: 228px;
+  width: 236px;
   height: 100vh;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  padding: 24px 18px 18px;
-  background: #182130;
-  color: #f7f9fc;
+  padding: 24px 14px 18px;
+  border-right: 1px solid rgba(93, 105, 125, 0.1);
+  background: var(--color-sidebar);
+  color: var(--color-ink-soft);
 }
 
 .app-brand {
   display: flex;
-  flex-direction: column;
-  padding: 6px 10px 29px;
+  align-items: center;
+  padding: 4px 12px 24px;
   text-decoration: none;
 }
 
 .app-brand-name {
-  color: #fff;
+  color: #232a36;
   font-size: 16px;
-  font-weight: 650;
-}
-
-.app-brand-sub {
-  margin-top: 4px;
-  color: #8290a4;
-  font-size: 10px;
+  font-weight: 700;
 }
 
 .nav-label {
   padding: 0 12px;
-  margin: 15px 0 8px;
-  color: #68778d;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
+  margin: 10px 0 8px;
+  color: #929baa;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .sidebar-nav {
   display: grid;
-  gap: 3px;
+  gap: 4px;
 }
 
 .nav-item {
+  min-height: 42px;
   display: flex;
   align-items: center;
-  gap: 11px;
-  min-height: 42px;
-  padding: 0 12px;
-  border-radius: 7px;
-  color: #aab4c4;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: #626c7c;
   font-size: 13px;
+  font-weight: 550;
   text-decoration: none;
-  transition: background 0.16s ease, color 0.16s ease;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .nav-item:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: #fff;
+  background: rgba(255, 255, 255, 0.6);
+  color: #364050;
 }
 
 .nav-item.router-link-active {
-  background: #243149;
-  color: #fff;
-  box-shadow: inset 2px 0 0 #6e99ff;
+  background: #ffffff;
+  color: #263144;
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(50, 65, 92, 0.09), 0 0 0 1px rgba(100, 113, 136, 0.06);
+}
+
+.nav-icon {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  border-radius: 7px;
+}
+
+.nav-icon.blue {
+  background: #dce8ff;
+  color: #356df3;
+}
+
+.nav-icon.violet {
+  background: #eae4ff;
+  color: #6c55ca;
+}
+
+.nav-icon.orange {
+  background: #ffe7d1;
+  color: #bd7118;
 }
 
 .sidebar-context {
   display: grid;
   gap: 4px;
-  margin-top: 26px;
-  padding: 13px 12px;
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 7px;
-  color: #7f8da2;
-  font-size: 9px;
+  margin-top: 24px;
+  padding: 0 12px;
+  color: #8b95a5;
+  font-size: 11px;
   line-height: 1.5;
 }
 
 .sidebar-context strong {
-  color: #b9c4d3;
-  font-size: 10px;
+  color: #5e6878;
+  font-size: 12px;
   font-weight: 600;
 }
 
 .context-label {
-  color: #617086;
-  font-size: 8px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  color: #99a1af;
+  font-size: 11px;
+  font-weight: 600;
 }
 
 .sidebar-footer {
   margin-top: auto;
   padding-top: 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(92, 104, 124, 0.12);
 }
 
 .sidebar-user {
@@ -226,20 +240,21 @@ const logout = async () => {
   padding: 0 8px 11px;
 }
 
-.sidebar-user > span:last-child {
-  display: grid;
-  gap: 2px;
+.sidebar-user strong,
+.sidebar-user small {
+  display: block;
 }
 
 .sidebar-user strong {
-  color: #e7edf5;
-  font-size: 11px;
-  font-weight: 600;
+  color: #3e4859;
+  font-size: 12px;
+  font-weight: 650;
 }
 
 .sidebar-user small {
-  color: #738197;
-  font-size: 9px;
+  margin-top: 1px;
+  color: #8b95a5;
+  font-size: 11px;
 }
 
 .avatar {
@@ -247,38 +262,40 @@ const logout = async () => {
   height: 32px;
   display: grid;
   place-items: center;
+  flex-shrink: 0;
   border-radius: 50%;
-  background: #dce6fb;
-  color: #24446f;
-  font-size: 10px;
+  background: #dbe7ff;
+  color: #315bc9;
+  font-size: 11px;
   font-weight: 700;
 }
 
 .logout-btn {
   width: 100%;
-  min-height: 34px;
+  min-height: 36px;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 7px;
   background: transparent;
-  color: #8694a8;
+  color: #808a99;
   cursor: pointer;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .logout-btn:hover {
-  background: rgba(255, 255, 255, 0.05);
-  color: #d9e2ef;
+  background: rgba(255, 255, 255, 0.62);
+  color: #3b4556;
 }
 
 .app-main {
   flex: 1;
   min-width: 0;
   min-height: 100vh;
-  padding: 26px 32px 34px;
+  padding: 30px 34px 42px;
+  background: var(--color-surface);
 }
 
 .app-main-public {
@@ -311,7 +328,7 @@ const logout = async () => {
     justify-content: space-between;
     padding: 0 18px;
     border-bottom: 1px solid var(--color-line);
-    background: rgba(255, 255, 255, 0.96);
+    background: rgba(255, 255, 255, 0.95);
     backdrop-filter: blur(12px);
   }
 
@@ -326,12 +343,12 @@ const logout = async () => {
     border: 0;
     background: transparent;
     color: var(--color-muted);
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .app-main {
     min-height: calc(100vh - 56px);
-    padding: 20px 16px 86px;
+    padding: 20px 16px 88px;
   }
 
   .app-main-public {
@@ -357,12 +374,36 @@ const logout = async () => {
     place-items: center;
     gap: 3px;
     color: var(--color-muted);
-    font-size: 9px;
+    font-size: 11px;
     text-decoration: none;
   }
 
   .mobile-nav-item.router-link-active {
     color: var(--color-primary);
+    font-weight: 650;
+  }
+
+  .mobile-nav-icon {
+    width: 25px;
+    height: 25px;
+    display: grid;
+    place-items: center;
+    border-radius: 7px;
+  }
+
+  .mobile-nav-icon.blue {
+    background: #dce8ff;
+    color: #356df3;
+  }
+
+  .mobile-nav-icon.violet {
+    background: #eae4ff;
+    color: #6c55ca;
+  }
+
+  .mobile-nav-icon.orange {
+    background: #ffe7d1;
+    color: #bd7118;
   }
 }
 </style>

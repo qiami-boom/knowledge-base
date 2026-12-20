@@ -7,6 +7,7 @@ import { getDueCards, getProgress } from '../api/review'
 import { me as currentUser, getAgentRule, updateAgentRule } from '../api/auth'
 import { getAllKnowledge } from '../api/knowledge'
 import { describeError } from '../utils/error'
+import { renderMarkdown } from '../utils/markdown'
 
 // 显式声明组件名：App.vue 里的 <keep-alive include="AgentChat"> 靠它匹配。
 // 有这个名字，切到知识库/复习页时本组件只是"失活"而不是销毁，
@@ -485,37 +486,28 @@ const extractUrl = async (url) => {
 
 <template>
   <div class="chat-shell">
-    <header class="page-header chat-header">
-      <div class="page-heading">
-        <div class="page-kicker">Agent workspace</div>
-        <h1 class="page-title">对话</h1>
-        <p class="page-subtitle">与知识库一起思考，把值得保留的内容整理成可复习的知识。</p>
-      </div>
-      <div class="page-actions">
-        <span class="session-status"><i></i>会话已自动保存</span>
-        <button class="btn btn-ghost" type="button" @click="newConversation">
-          <AppIcon name="edit" :size="15" />
+    <div class="chat-page">
+    <div class="chat-main">
+    <div class="chat-toolbar">
+      <select
+          v-if="conversations.length"
+          class="conversation-select"
+          :value="activeConversationId"
+          aria-label="切换对话任务"
+          @change="switchConversation($event.target.value)"
+      >
+        <option v-for="conversation in conversations" :key="conversation.id" :value="conversation.id">
+          {{ conversation.title }}
+        </option>
+      </select>
+      <div class="chat-toolbar-actions">
+        <span class="session-status"><i></i>已自动保存</span>
+        <button class="new-chat-btn" type="button" @click="newConversation">
+          <AppIcon name="edit" :size="14" />
           新建对话
         </button>
       </div>
-    </header>
-
-    <nav v-if="conversations.length" class="conversation-tabs" aria-label="对话任务">
-      <button
-          v-for="conversation in conversations"
-          :key="conversation.id"
-          class="conversation-tab"
-          :class="{ active: conversation.id === activeConversationId }"
-          type="button"
-          :title="conversation.title"
-          @click="switchConversation(conversation.id)"
-      >
-        {{ conversation.title }}
-      </button>
-    </nav>
-
-    <div class="chat-page">
-    <div class="chat-main">
+    </div>
     <div class="messages" ref="listRef" @scroll.passive="handleScroll">
       <div v-for="(m, i) in messages" :key="i" :class="['msg', m.role]">
         <div class="bubble">{{ cleanText(m.text) }}</div>
@@ -536,7 +528,7 @@ const extractUrl = async (url) => {
               <span class="draft-title">{{ d.title }}</span>
               <span class="draft-star">{{ d.aiScore }} 星</span>
             </div>
-            <div class="draft-content">{{ d.content }}</div>
+            <div class="draft-content" v-html="renderMarkdown(d.content)"></div>
             <div v-if="d.tags && d.tags.length" class="draft-tags">
               <span v-for="tag in d.tags" :key="tag">{{ tag }}</span>
             </div>
@@ -646,19 +638,31 @@ const extractUrl = async (url) => {
             v-for="k in knowledge"
             :key="k.id"
             class="k-row"
+            role="button"
+            tabindex="0"
+            :title="k.title"
             @click="openDetail(k.id)"
+            @keydown.enter="openDetail(k.id)"
+            @keydown.space.prevent="openDetail(k.id)"
         >
           <span class="k-bar" :class="barClass(k.aiScore)"></span>
-          <span class="k-title">{{ k.title }}</span>
-          <span class="k-progress" :title="'复习到第 ' + stageOf(k.id) + ' 阶（共 7 阶）'">
-            <span
-                v-for="n in 7"
-                :key="n"
-                class="k-seg"
-                :class="{ on: n <= stageOf(k.id) }"
-            ></span>
-          </span>
-          <span class="k-score">{{ k.aiScore }}★</span>
+          <div class="k-content">
+            <div class="k-top">
+              <span class="k-title">{{ k.title }}</span>
+              <span class="k-score">AI {{ k.aiScore }}</span>
+            </div>
+            <div class="k-meta">
+              <span class="k-progress" :title="'复习到第 ' + stageOf(k.id) + ' 阶（共 7 阶）'">
+                <span
+                    v-for="n in 7"
+                    :key="n"
+                    class="k-seg"
+                    :class="{ on: n <= stageOf(k.id) }"
+                ></span>
+              </span>
+              <span class="k-stage">{{ stageOf(k.id) > 0 ? `第 ${stageOf(k.id)} 阶` : '未建卡' }}</span>
+            </div>
+          </div>
         </div>
         <p v-if="knowledge.length === 0" class="k-empty">
           还没有知识，先在左边整理一段吧。
@@ -1122,27 +1126,83 @@ const extractUrl = async (url) => {
 
 <style scoped>
 .chat-shell {
-  max-width: 1420px;
-  margin: 0 auto;
-}
-
-.chat-header {
-  margin-bottom: 18px;
+  width: 100%;
 }
 
 .session-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   color: var(--color-muted);
-  font-size: 10px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .session-status i {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: #48a47d;
+  background: #356df3;
+}
+
+.chat-toolbar {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-shrink: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--color-line);
+  background: #fbfcfe;
+}
+
+.conversation-select {
+  min-width: 0;
+  max-width: 280px;
+  height: 32px;
+  padding: 0 28px 0 10px;
+  border: 1px solid #dfe5ef;
+  border-radius: 7px;
+  outline: 0;
+  background: #ffffff;
+  color: #445064;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 550;
+  text-overflow: ellipsis;
+}
+
+.conversation-select:focus {
+  border-color: #9db9f7;
+  box-shadow: 0 0 0 3px rgba(53, 109, 243, 0.1);
+}
+
+.chat-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.new-chat-btn {
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 11px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 7px;
+  background: #ffffff;
+  color: var(--color-ink-soft);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.new-chat-btn:hover {
+  border-color: #b8c7e2;
+  color: var(--color-primary);
 }
 
 .conversation-tabs {
@@ -1189,9 +1249,9 @@ const extractUrl = async (url) => {
 
 .chat-page {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 18px;
-  height: calc(100vh - 224px);
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 20px;
+  height: calc(100vh - 72px);
   min-height: 620px;
 }
 
@@ -1201,12 +1261,14 @@ const extractUrl = async (url) => {
   flex-direction: column;
   overflow: hidden;
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
+  border-top: 2px solid var(--color-primary);
+  border-radius: 10px;
   background: var(--color-surface);
+  box-shadow: 0 8px 24px rgba(45, 63, 96, 0.05);
 }
 
 .messages {
-  padding: 24px 30px 16px;
+  padding: 26px 30px 16px;
 }
 
 .msg {
@@ -1214,7 +1276,7 @@ const extractUrl = async (url) => {
 }
 
 .bubble {
-  max-width: 680px;
+  max-width: 760px;
   padding: 13px 16px;
   border-radius: 8px;
   font-size: 14px;
@@ -1228,9 +1290,9 @@ const extractUrl = async (url) => {
 }
 
 .msg.agent .bubble {
-  border: 1px solid #e2e7ee;
-  background: #fbfcfe;
-  color: #333d4b;
+  border: 1px solid #e4e9f1;
+  background: #f8fafd;
+  color: #3c4657;
   border-bottom-left-radius: 3px;
 }
 
@@ -1250,7 +1312,7 @@ const extractUrl = async (url) => {
   border-radius: 9px;
   background: var(--color-primary-soft);
   color: #3f68bb;
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .draft-list {
@@ -1278,18 +1340,79 @@ const extractUrl = async (url) => {
 }
 
 .draft-title {
-  font-size: 12px;
+  font-size: 14px;
 }
 
 .draft-star {
   color: var(--color-amber);
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .draft-content {
+  max-height: 260px;
   color: #748094;
-  font-size: 11px;
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: normal;
+  word-break: break-word;
+}
+
+.draft-content :deep(p) {
+  margin: 0 0 8px;
+}
+
+.draft-content :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+.draft-content :deep(ul),
+.draft-content :deep(ol) {
+  margin: 4px 0 8px;
+  padding-left: 20px;
+}
+
+.draft-content :deep(li) {
+  margin: 2px 0;
+}
+
+.draft-content :deep(code) {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #eef2f8;
+  color: #41506a;
+  font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 12px;
+}
+
+.draft-content :deep(pre) {
+  margin: 8px 0;
+  padding: 10px 12px;
+  overflow-x: auto;
+  border-radius: 6px;
+  background: #f4f6fa;
+  font-size: 12px;
   line-height: 1.65;
+}
+
+.draft-content :deep(pre code) {
+  padding: 0;
+  background: transparent;
+}
+
+.draft-content :deep(.katex) {
+  font-size: 1.04em;
+}
+
+.draft-content :deep(.math-display) {
+  display: block;
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.draft-content :deep(.math-display > .katex-display) {
+  margin: 0;
 }
 
 .btn-primary,
@@ -1297,10 +1420,10 @@ const extractUrl = async (url) => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 29px;
-  padding: 0 11px;
-  border-radius: 5px;
-  font-size: 9px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -1327,42 +1450,42 @@ const extractUrl = async (url) => {
 }
 
 .example-chip {
-  padding: 5px 10px;
+  padding: 6px 11px;
   border: 1px solid #e1e6ee;
-  border-radius: 12px;
+  border-radius: 16px;
   background: #fff;
   color: #617086;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .composer-box {
   margin: 0 24px 18px;
-  border: 1px solid #cfd8e6;
-  border-radius: 8px;
+  border: 1px solid #d3dce9;
+  border-radius: 10px;
   background: #fff;
-  box-shadow: 0 0 0 3px rgba(47, 105, 242, 0.05);
+  box-shadow: 0 0 0 3px rgba(53, 109, 243, 0.05);
 }
 
 .composer textarea {
-  height: 68px;
-  font-size: 13px;
+  height: 78px;
+  font-size: 14px;
 }
 
 .plus-btn {
-  width: 29px;
-  height: 29px;
+  width: 32px;
+  height: 32px;
   border-color: #dce2ea;
   color: #657287;
 }
 
 .rule-select {
   color: #687589;
-  font-size: 10px;
+  font-size: 12px;
 }
 
 .send-btn {
-  width: 32px;
-  height: 32px;
+  width: 36px;
+  height: 36px;
   background: var(--color-primary);
 }
 
@@ -1373,45 +1496,106 @@ const extractUrl = async (url) => {
 .knowledge-panel {
   width: auto;
   min-height: 0;
-  padding: 16px;
+  padding: 18px 16px 12px;
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
+  border-radius: 10px;
   background: var(--color-surface);
+  box-shadow: 0 8px 24px rgba(45, 63, 96, 0.04);
 }
 
 .panel-head {
   color: var(--color-ink);
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: 650;
+  padding: 0 4px 12px;
+  border-bottom: 1px solid var(--color-line);
 }
 
 .panel-count {
-  font-size: 10px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #f1f4f9;
+  color: #667286;
+  font-size: 12px;
+  font-weight: 550;
 }
 
 .panel-hint {
   color: var(--color-muted);
-  font-size: 10px;
+  font-size: 12px;
+  line-height: 1.6;
+  padding: 10px 4px 4px;
 }
 
 .k-row {
-  gap: 9px;
-  min-height: 50px;
-  padding: 8px 3px;
-  border-bottom: 1px solid #edf0f4;
-  border-radius: 0;
+  display: grid;
+  grid-template-columns: 4px minmax(0, 1fr);
+  gap: 11px;
+  align-items: stretch;
+  min-height: 62px;
+  padding: 10px 6px;
+  border-bottom: 1px solid #edf0f5;
+  border-radius: 6px;
 }
 
 .k-row:hover {
-  background: #f8faff;
+  background: #f5f8ff;
+}
+
+.k-row:focus-visible {
+  outline: 2px solid #9db9f7;
+  outline-offset: -2px;
+}
+
+.k-bar {
+  width: 4px;
+  height: auto;
+  border-radius: 3px;
+}
+
+.k-content {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.k-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .k-title {
-  font-size: 11px;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #2f394a;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .k-score {
-  color: var(--color-amber);
-  font-size: 9px;
+  flex-shrink: 0;
+  color: #657287;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.k-meta {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.k-progress {
+  width: 76px;
+  height: 6px;
+  display: flex;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 .k-seg {
@@ -1420,18 +1604,24 @@ const extractUrl = async (url) => {
 
 .k-seg.on,
 .k-progress .k-seg.on {
-  background: #6b90e9;
+  background: #648bea;
+}
+
+.k-stage {
+  color: #8a95a6;
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .url-row {
   padding: 0 24px 9px;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1240px) {
   .chat-page {
     grid-template-columns: minmax(0, 1fr);
-    height: auto;
-    min-height: 0;
+    height: calc(100vh - 72px);
+    min-height: 620px;
   }
 
   .knowledge-panel {
@@ -1439,23 +1629,18 @@ const extractUrl = async (url) => {
   }
 
   .chat-main {
-    min-height: 660px;
+    min-height: 0;
   }
 }
 
 @media (max-width: 760px) {
-  .chat-header {
-    margin-bottom: 16px;
-  }
-
-  .session-status,
-  .chat-header .page-actions {
+  .session-status {
     display: none;
   }
 
   .chat-page {
-    height: calc(100dvh - 282px);
-    min-height: 0;
+    height: calc(100dvh - 140px);
+    min-height: 460px;
   }
 
   .chat-main {
@@ -1468,7 +1653,7 @@ const extractUrl = async (url) => {
 
   .bubble {
     max-width: 88%;
-    font-size: 12px;
+    font-size: 13px;
   }
 
   .examples {
@@ -1483,6 +1668,14 @@ const extractUrl = async (url) => {
 
   .composer-box {
     margin: 0 14px 14px;
+  }
+
+  .chat-toolbar {
+    padding: 8px 10px;
+  }
+
+  .conversation-select {
+    max-width: 170px;
   }
 }
 </style>

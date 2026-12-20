@@ -47,6 +47,9 @@ public class ExtractService {
             knowledge.setBatchId(batchId);
             knowledge.setAiScore(ScoreResult.scoreOf(item.why(), item.general()));
             knowledge.setSummary(item.summary());
+            if (item.majorCategory() != null && !item.majorCategory().isBlank()) {
+                knowledge.setCategory(item.majorCategory());
+            }
             if (item.tags() != null && !item.tags().isEmpty()) {
                 knowledge.setTags(String.join(",", item.tags()));
             }
@@ -117,6 +120,9 @@ public class ExtractService {
             }
             k.setAiScore(r.score());
             k.setSummary(r.summary());
+            if (r.majorCategory() != null && !r.majorCategory().isBlank()) {
+                k.setCategory(r.majorCategory());
+            }
             if (r.tags() != null && !r.tags().isEmpty()) {
                 k.setTags(String.join(",", r.tags()));
             }

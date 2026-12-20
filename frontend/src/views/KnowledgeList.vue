@@ -1,8 +1,9 @@
 <script setup>
 import { ref, onMounted, computed, watch } from 'vue'
-import { getAllKnowledge, addKnowledge, importKnowledge, condenseKnowledge, exportKnowledge } from '../api/knowledge'
+import { getAllKnowledge, addKnowledge, importKnowledge, condenseKnowledge, exportKnowledge, generateKnowledgeTags } from '../api/knowledge'
 import { getStats } from '../api/review'
 import { describeError } from '../utils/error'
+import { CATEGORY_ORDER, getCategoryStyle } from '../utils/categoryStyle'
 import KnowledgeCard from '../components/KnowledgeCard.vue'
 import ReviewBanner from '../components/ReviewBanner.vue'
 import AppIcon from '../components/AppIcon.vue'
@@ -14,8 +15,10 @@ const loading = ref(true)
 const stats = ref(null)
 const searchQuery = ref('')
 const activeFilter = ref('all')
+const activeCategory = ref('all')
 const currentPage = ref(1)
-const pageSize = 8
+// 宽屏下知识卡片是四列布局，每页 12 条正好铺满三行，避免最后一行留下空位。
+const pageSize = 12
 
 const showForm = ref(false)
 const fileInput = ref(null)
@@ -25,6 +28,8 @@ const saving = ref(false)
 const condensingId = ref(null)
 const condenseTarget = ref(null)
 const condenseDialogOpen = ref(false)
+const aiClassifying = ref(false)
+const aiProgress = ref({ done: 0, total: 0, failed: 0 })
 const form = ref(emptyForm())
 
 function emptyForm() {
@@ -50,9 +55,40 @@ const segments = computed(() => {
   ]
 })
 
+const categoryTabs = computed(() => {
+  const counts = new Map()
+  for (const item of list.value) {
+    const name = item.category || '未分类'
+    counts.set(name, (counts.get(name) || 0) + 1)
+  }
+  const known = new Set(CATEGORY_ORDER)
+  const extraNames = [...counts.keys()].filter((name) => !known.has(name))
+  const orderedNames = [...CATEGORY_ORDER, ...extraNames].filter((name) => counts.has(name))
+  return [
+    { name: 'all', label: '全部', count: list.value.length, tone: '', icon: '' },
+    ...orderedNames.map((name) => ({
+      name,
+      label: name,
+      count: counts.get(name),
+      ...getCategoryStyle(name)
+    }))
+  ]
+})
+
+const isUncategorized = (item) => {
+  const category = String(item.category || '').trim()
+  return !category || category === '未分类'
+}
+
+const uncategorizedItems = computed(() => list.value.filter(isUncategorized))
+const uncategorizedCount = computed(() => uncategorizedItems.value.length)
+
 const filteredList = computed(() => {
   const keyword = searchQuery.value.trim().toLowerCase()
   return list.value.filter((item) => {
+    if (activeCategory.value !== 'all' && (item.category || '未分类') !== activeCategory.value) {
+      return false
+    }
     if (activeFilter.value === 'high' && Number(item.aiScore || 0) < 4) return false
     if (!keyword) return true
     return [item.title, item.content, item.category, item.tags, item.personalNote]
@@ -81,7 +117,7 @@ const pageNumbers = computed(() => {
   return Array.from({ length: end - start + 1 }, (_, index) => start + index)
 })
 
-watch([searchQuery, activeFilter], () => {
+watch([searchQuery, activeFilter, activeCategory], () => {
   currentPage.value = 1
 })
 
@@ -94,7 +130,7 @@ const goToPage = (page) => {
   if (target === currentPage.value) return
   currentPage.value = target
   requestAnimationFrame(() => {
-    document.querySelector('.knowledge-panel')?.scrollIntoView({
+    document.querySelector('.knowledge-section')?.scrollIntoView({
       behavior: 'smooth',
       block: 'start'
     })
@@ -196,6 +232,57 @@ const handleExport = async () => {
   }
 }
 
+/**
+ * 批量整理历史遗留的未分类知识。
+ * 逐个调用后端已有的 AI 标签接口；同一轮 AI 调用现在会同时返回大分类和标签。
+ */
+const handleAiClassify = async () => {
+  if (aiClassifying.value) return
+  const targets = uncategorizedItems.value.slice()
+  if (targets.length === 0) {
+    alert('当前没有未分类的知识需要整理。')
+    return
+  }
+  if (!window.confirm(`将调用 AI 为 ${targets.length} 条未分类知识补全大分类和标签，可能耗时较长，是否继续？`)) {
+    return
+  }
+
+  aiClassifying.value = true
+  aiProgress.value = { done: 0, total: targets.length, failed: 0 }
+  let success = 0
+  let failed = 0
+
+  for (let index = 0; index < targets.length; index += 1) {
+    const item = targets[index]
+    try {
+      const updated = await generateKnowledgeTags(item.id)
+      if (updated && (updated.category || updated.tags)) {
+        const position = list.value.findIndex((entry) => entry.id === item.id)
+        if (position >= 0) list.value[position] = updated
+        success += 1
+      } else {
+        failed += 1
+      }
+    } catch (error) {
+      console.error(`AI 补全分类失败（id=${item.id}）:`, error)
+      failed += 1
+    }
+    aiProgress.value = { done: index + 1, total: targets.length, failed }
+  }
+
+  aiClassifying.value = false
+  if (activeCategory.value === '未分类') {
+    activeCategory.value = 'all'
+  }
+  if (failed === 0) {
+    alert(`AI 分类完成：已为 ${success} 条知识补全大分类和标签。`)
+  } else if (success > 0) {
+    alert(`AI 分类部分完成：成功 ${success} 条，失败 ${failed} 条。失败的仍保留在未分类中，可以稍后重试。`)
+  } else {
+    alert(`AI 分类失败：${failed} 条知识都没有补全，请检查后端 AI 服务或密钥是否可用。`)
+  }
+}
+
 const handleCondense = (item) => {
   if (condensingId.value) return
   condenseTarget.value = item
@@ -233,27 +320,27 @@ const cancelCondense = () => {
 
 <template>
   <div class="library-page">
-    <header class="page-header">
-      <div class="page-heading">
-        <div class="page-kicker">Library</div>
+    <header class="library-header">
+      <div class="library-heading">
         <h1 class="page-title">知识库</h1>
         <p class="page-subtitle">
           {{ list.length }} 条知识
           <template v-if="stats"> · {{ stats.total }} 张复习卡</template>
         </p>
       </div>
-      <div class="page-actions">
+
+      <div class="page-actions library-actions">
         <label class="search-box">
           <AppIcon name="search" :size="16" />
           <input v-model="searchQuery" type="search" placeholder="搜索标题、标签或内容" />
         </label>
-        <button class="btn btn-ghost" type="button" :disabled="exporting" @click="handleExport">
-          <AppIcon name="download" :size="16" />
-          {{ exporting ? '导出中' : '导出' }}
+        <button class="btn btn-ghost btn-compact" type="button" :disabled="exporting" @click="handleExport">
+          <AppIcon name="download" :size="15" />
+          <span>{{ exporting ? '导出中' : '导出' }}</span>
         </button>
-        <button class="btn btn-ghost" type="button" :disabled="importing" @click="fileInput.click()">
-          <AppIcon name="file" :size="16" />
-          {{ importing ? '导入中' : '导入' }}
+        <button class="btn btn-ghost btn-compact" type="button" :disabled="importing" @click="fileInput.click()">
+          <AppIcon name="file" :size="15" />
+          <span>{{ importing ? '导入中' : '导入' }}</span>
         </button>
         <button class="btn btn-primary" type="button" @click="showForm = true">
           <AppIcon name="plus" :size="16" />
@@ -271,32 +358,75 @@ const cancelCondense = () => {
 
     <ReviewBanner />
 
-    <section v-if="stats" class="stat-strip" aria-label="知识概览">
-      <div class="stat">
-        <span class="stat-label">知识总量</span>
-        <strong>{{ list.length }} <small>条</small></strong>
+    <section v-if="stats" class="overview-band" aria-label="学习概览">
+      <div class="overview-metrics">
+        <div class="overview-metric">
+          <span>知识总量</span>
+          <strong>{{ list.length }}<small>条</small></strong>
+        </div>
+        <div class="overview-metric">
+          <span>复习卡片</span>
+          <strong>{{ stats.total }}<small>张</small></strong>
+        </div>
+        <div class="overview-metric">
+          <span>正在强化</span>
+          <strong>{{ stats.strengthen + stats.consolidate }}<small>张</small></strong>
+        </div>
+        <div class="overview-metric">
+          <span>已经熟识</span>
+          <strong>{{ stats.mastered }}<small>张</small></strong>
+        </div>
       </div>
-      <div class="stat">
-        <span class="stat-label">复习卡片</span>
-        <strong>{{ stats.total }} <small>张</small></strong>
-      </div>
-      <div class="stat">
-        <span class="stat-label">正在强化</span>
-        <strong>{{ stats.strengthen + stats.consolidate }} <small>张</small></strong>
-      </div>
-      <div class="stat">
-        <span class="stat-label">已经熟识</span>
-        <strong>{{ stats.mastered }} <small>张</small></strong>
+
+      <div class="mastery-panel">
+        <div class="mastery-copy">
+          <span>掌握进度</span>
+          <strong>{{ pct(stats.consolidate + stats.mastered) }}</strong>
+          <small>进入巩固阶段</small>
+        </div>
+        <div class="mastery-bars">
+          <div v-for="segment in segments" :key="segment.key" class="mastery-item">
+            <span>{{ segment.label }}</span>
+            <div class="segment-track">
+              <i :class="segment.cls" :style="{ width: pct(segment.value) }"></i>
+            </div>
+            <b>{{ segment.value }}</b>
+          </div>
+        </div>
       </div>
     </section>
 
-    <div class="library-layout">
-      <section class="knowledge-panel panel">
-        <div class="section-head">
-          <div>
-            <h2>最近知识</h2>
-            <p>{{ filteredList.length }} 条结果</p>
-          </div>
+    <section class="knowledge-section">
+      <div class="knowledge-toolbar">
+        <div class="category-tabs" role="tablist" aria-label="知识分类">
+          <button
+              v-for="tab in categoryTabs"
+              :key="tab.name"
+              type="button"
+              class="category-tab"
+              :class="{ active: activeCategory === tab.name }"
+              @click="activeCategory = tab.name"
+          >
+            <span v-if="tab.name !== 'all'" class="tab-icon" :class="tab.tone">
+              <AppIcon :name="tab.icon" :size="14" />
+            </span>
+            <span>{{ tab.label }}</span>
+            <b>{{ tab.count }}</b>
+          </button>
+        </div>
+
+        <div class="toolbar-right">
+          <button
+              v-if="uncategorizedCount > 0 || aiClassifying"
+              class="ai-classify-btn"
+              type="button"
+              :disabled="aiClassifying"
+              @click="handleAiClassify"
+          >
+            <AppIcon name="sparkles" :size="14" />
+            <span>{{ aiClassifying ? `AI 分类中 ${aiProgress.done}/${aiProgress.total}` : `AI 补全未分类 ${uncategorizedCount}` }}</span>
+          </button>
+          <span class="result-count">{{ filteredList.length }} 条结果</span>
           <div class="filter-tabs" role="tablist" aria-label="知识筛选">
             <button
                 type="button"
@@ -310,79 +440,52 @@ const cancelCondense = () => {
             >高价值</button>
           </div>
         </div>
+      </div>
 
-        <p v-if="loading" class="loading-state">正在加载知识…</p>
-        <p v-else-if="loadError" class="error-state">{{ loadError }}</p>
-        <div v-else-if="filteredList.length === 0" class="empty-state">
-          {{ searchQuery ? '没有匹配的知识' : '还没有知识，先记录第一条吧。' }}
+      <p v-if="loading" class="loading-state">正在加载知识…</p>
+      <p v-else-if="loadError" class="error-state">{{ loadError }}</p>
+      <div v-else-if="filteredList.length === 0" class="empty-state">
+        {{ searchQuery ? '没有匹配的知识' : '还没有知识，先记录第一条吧。' }}
+      </div>
+      <div v-else class="knowledge-grid">
+        <KnowledgeCard
+            v-for="item in pagedList"
+            :key="item.id"
+            :knowledge="item"
+            :condensing="condensingId === item.id"
+            @condense="handleCondense"
+        />
+      </div>
+
+      <nav v-if="!loading && !loadError && filteredList.length > 0" class="pagination" aria-label="知识分页">
+        <span class="page-summary">
+          第 {{ currentPage }} / {{ totalPages }} 页 · 每页 {{ pageSize }} 条
+        </span>
+        <div class="page-controls">
+          <button
+              type="button"
+              class="page-step"
+              :disabled="currentPage === 1"
+              @click="goToPage(currentPage - 1)"
+          >上一页</button>
+          <button
+              v-for="page in pageNumbers"
+              :key="page"
+              type="button"
+              class="page-number"
+              :class="{ active: page === currentPage }"
+              :aria-current="page === currentPage ? 'page' : undefined"
+              @click="goToPage(page)"
+          >{{ page }}</button>
+          <button
+              type="button"
+              class="page-step"
+              :disabled="currentPage === totalPages"
+              @click="goToPage(currentPage + 1)"
+          >下一页</button>
         </div>
-        <div v-else class="knowledge-list">
-          <KnowledgeCard
-              v-for="item in pagedList"
-              :key="item.id"
-              :knowledge="item"
-              :condensing="condensingId === item.id"
-              @condense="handleCondense"
-          />
-        </div>
-
-        <nav v-if="!loading && !loadError && filteredList.length > 0" class="pagination" aria-label="知识分页">
-          <span class="page-summary">
-            第 {{ currentPage }} / {{ totalPages }} 页 · 每页 {{ pageSize }} 条
-          </span>
-          <div class="page-controls">
-            <button
-                type="button"
-                class="page-step"
-                :disabled="currentPage === 1"
-                @click="goToPage(currentPage - 1)"
-            >上一页</button>
-            <button
-                v-for="page in pageNumbers"
-                :key="page"
-                type="button"
-                class="page-number"
-                :class="{ active: page === currentPage }"
-                :aria-current="page === currentPage ? 'page' : undefined"
-                @click="goToPage(page)"
-            >{{ page }}</button>
-            <button
-                type="button"
-                class="page-step"
-                :disabled="currentPage === totalPages"
-                @click="goToPage(currentPage + 1)"
-            >下一页</button>
-          </div>
-        </nav>
-      </section>
-
-      <aside v-if="stats" class="insights">
-        <section class="insight-section">
-          <div class="insight-head">
-            <h2>掌握现状</h2>
-            <span>{{ stats.total }} 张卡片</span>
-          </div>
-          <div class="mastery-total">
-            <strong>{{ pct(stats.consolidate + stats.mastered) }}</strong>
-            <span>进入巩固阶段</span>
-          </div>
-          <div class="segment-list">
-            <div v-for="segment in segments" :key="segment.key" class="segment-row">
-              <span>{{ segment.label }}</span>
-              <div class="segment-track">
-                <div class="segment-fill" :class="segment.cls" :style="{ width: pct(segment.value) }"></div>
-              </div>
-              <b>{{ segment.value }}</b>
-            </div>
-          </div>
-        </section>
-
-        <section class="insight-section insight-note">
-          <span class="note-label">整理建议</span>
-          <p>优先处理高 AI 评分但还没有复习卡的知识，让“保存”真正变成“记住”。</p>
-        </section>
-      </aside>
-    </div>
+      </nav>
+    </section>
 
     <div
         v-if="showForm"
@@ -397,8 +500,8 @@ const cancelCondense = () => {
       <form class="modal" @submit.prevent="handleAdd">
         <div class="modal-head">
           <div>
-            <div class="page-kicker">New note</div>
             <h2 id="add-knowledge-title">新增知识</h2>
+            <p>记录一条新知识，保存后会立刻出现在知识卡片里。</p>
           </div>
           <button class="close-btn" type="button" aria-label="关闭" @click="showForm = false">×</button>
         </div>
@@ -409,7 +512,7 @@ const cancelCondense = () => {
         </label>
         <label class="form-group">
           <span class="field-label">内容</span>
-          <textarea v-model="form.content" class="text-area" rows="10" placeholder="支持 Markdown"></textarea>
+          <textarea v-model="form.content" class="text-area" rows="9" placeholder="支持 Markdown"></textarea>
         </label>
         <label class="form-group">
           <span class="field-label">个人备注</span>
@@ -454,26 +557,45 @@ const cancelCondense = () => {
 
 <style scoped>
 .library-page {
-  max-width: 1420px;
+  max-width: 1280px;
   margin: 0 auto;
 }
 
+.library-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 22px;
+}
+
+.library-heading {
+  min-width: 0;
+}
+
+.library-actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 .search-box {
-  width: min(320px, 28vw);
-  height: 38px;
+  width: min(280px, 24vw);
+  height: 40px;
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 11px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-  color: var(--color-muted);
+  border: 1px solid #e1e7f0;
+  border-radius: 8px;
+  background: #f7f9fc;
+  color: #8792a4;
+  transition: border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
 .search-box:focus-within {
-  border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(47, 105, 242, 0.09);
+  border-color: #9db9f7;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(53, 109, 243, 0.1);
 }
 
 .search-box input {
@@ -482,114 +604,344 @@ const cancelCondense = () => {
   outline: 0;
   background: transparent;
   color: var(--color-ink);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .search-box input::placeholder {
-  color: #9ca6b4;
+  color: #9da6b4;
+}
+
+.btn-compact {
+  padding: 0 12px;
 }
 
 .hidden-input {
   display: none;
 }
 
-.stat-strip {
+.overview-band {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  margin: 22px 0 24px;
-  border-top: 1px solid var(--color-line);
-  border-bottom: 1px solid var(--color-line);
+  grid-template-columns: minmax(0, 1fr) 360px;
+  gap: 24px;
+  align-items: center;
+  margin: 18px 0 24px;
+  padding: 16px 20px;
+  border: 1px solid #e7ecf4;
+  border-radius: 10px;
+  background: #f8fafd;
 }
 
-.stat {
-  min-height: 76px;
+.overview-metrics {
   display: grid;
-  align-content: center;
-  gap: 5px;
-  padding: 0 22px;
-  border-right: 1px solid var(--color-line);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
-.stat:last-child {
+.overview-metric {
+  min-width: 0;
+  padding: 0 16px;
+  border-right: 1px solid #e5eaf2;
+}
+
+.overview-metric:first-child {
+  padding-left: 0;
+}
+
+.overview-metric:last-child {
   border-right: 0;
 }
 
-.stat-label {
-  color: var(--color-muted);
-  font-size: 10px;
+.overview-metric span {
+  display: block;
+  color: #8590a1;
+  font-size: 11px;
 }
 
-.stat strong {
-  font-size: 20px;
-  font-weight: 680;
+.overview-metric strong {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  margin-top: 4px;
+  color: #293244;
+  font-size: 21px;
+  font-weight: 650;
+  line-height: 1.25;
 }
 
-.stat small {
-  color: var(--color-muted);
-  font-size: 9px;
+.overview-metric small {
+  color: #98a2b1;
+  font-size: 11px;
   font-weight: 400;
 }
 
-.library-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 22px;
-  align-items: start;
+.mastery-panel {
+  padding-left: 22px;
+  border-left: 1px solid #e5eaf2;
 }
 
-.knowledge-panel {
-  min-width: 0;
-  padding: 17px 20px 4px;
-}
-
-.section-head {
-  min-height: 46px;
+.mastery-copy {
   display: flex;
-  align-items: flex-start;
+  align-items: baseline;
+  gap: 7px;
+}
+
+.mastery-copy span {
+  color: #8590a1;
+  font-size: 11px;
+}
+
+.mastery-copy strong {
+  color: #356df3;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.mastery-copy small {
+  color: #929cac;
+  font-size: 11px;
+}
+
+.mastery-bars {
+  display: grid;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.mastery-item {
+  display: grid;
+  grid-template-columns: 76px minmax(60px, 1fr) 18px;
+  align-items: center;
+  gap: 8px;
+  color: #8792a3;
+  font-size: 10.5px;
+}
+
+.segment-track {
+  height: 5px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e6ecf6;
+}
+
+.segment-track i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #a8c1ff;
+}
+
+.segment-track i.strengthen {
+  background: #7da3fb;
+}
+
+.segment-track i.consolidate {
+  background: #4e7ff1;
+}
+
+.segment-track i.mastered {
+  background: #2c5bd5;
+}
+
+.mastery-item b {
+  color: #5f6b7d;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+}
+
+.knowledge-toolbar {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 18px;
-  border-bottom: 1px solid var(--color-line);
+  gap: 16px;
+  margin-bottom: 16px;
 }
 
-.section-head h2,
-.insight-head h2 {
-  font-size: 13px;
-  font-weight: 680;
+.category-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
-.section-head p {
-  margin-top: 4px;
-  color: var(--color-muted);
-  font-size: 9px;
+.category-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.category-tab {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: #6d788a;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 550;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.category-tab:hover {
+  background: #f5f7fb;
+  color: #354052;
+}
+
+.category-tab.active {
+  border-color: #dbe6fb;
+  background: #f3f7ff;
+  color: #2f5fd8;
+  font-weight: 650;
+}
+
+.category-tab b {
+  color: #9aa4b3;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.category-tab.active b {
+  color: #6f8cd5;
+}
+
+.tab-icon {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+}
+
+.tab-icon.blue {
+  background: #dce8ff;
+  color: #356df3;
+}
+
+.tab-icon.sky {
+  background: #dff3ff;
+  color: #2381b4;
+}
+
+.tab-icon.indigo {
+  background: #e4e8ff;
+  color: #5363cd;
+}
+
+.tab-icon.violet {
+  background: #ece4ff;
+  color: #7655c8;
+}
+
+.tab-icon.amber {
+  background: #fff0d8;
+  color: #b47416;
+}
+
+.tab-icon.rose {
+  background: #ffe4e9;
+  color: #c45670;
+}
+
+.tab-icon.slate {
+  background: #e9edf3;
+  color: #657185;
+}
+
+.toolbar-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.ai-classify-btn {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid #cdddfb;
+  border-radius: 7px;
+  background: #f3f7ff;
+  color: #356df3;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ai-classify-btn:hover:not(:disabled) {
+  border-color: #a8c1f6;
+  background: #e9f1ff;
+}
+
+.ai-classify-btn:disabled {
+  cursor: wait;
+  opacity: 0.72;
+}
+
+.result-count {
+  color: #929cab;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 .filter-tabs {
   display: flex;
-  gap: 3px;
+  gap: 2px;
   padding: 3px;
-  border-radius: 6px;
-  background: #edf0f4;
+  border-radius: 8px;
+  background: #f0f3f8;
 }
 
 .filter-tabs button {
-  min-height: 27px;
+  min-height: 28px;
   padding: 0 10px;
   border: 0;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
-  color: #778396;
+  color: #788498;
   cursor: pointer;
-  font-size: 9px;
+  font-size: 11px;
+  font-weight: 550;
 }
 
 .filter-tabs button.active {
-  background: #fff;
-  color: var(--color-ink);
-  box-shadow: var(--shadow-sm);
+  background: #ffffff;
+  color: #2f3a4d;
+  font-weight: 650;
+  box-shadow: 0 1px 3px rgba(52, 68, 98, 0.1);
 }
 
-.knowledge-list {
-  min-width: 0;
+.knowledge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 16px;
+}
+
+.loading-state,
+.empty-state {
+  padding: 64px 20px;
+  border: 1px dashed #dbe2ed;
+  border-radius: 10px;
+  color: #8a95a6;
+  font-size: 13px;
+  text-align: center;
+}
+
+.error-state {
+  padding: 18px;
+  border: 1px solid #f0d5d2;
+  border-radius: 8px;
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+  font-size: 12px;
 }
 
 .pagination {
@@ -597,160 +949,54 @@ const cancelCondense = () => {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 62px;
-  padding: 12px 4px 8px;
+  padding: 22px 2px 4px;
 }
 
 .page-summary {
-  color: var(--color-muted);
-  font-size: 9px;
+  color: #929cac;
+  font-size: 11px;
 }
 
 .page-controls {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
 }
 
 .page-step,
 .page-number {
-  min-width: 30px;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--color-line);
-  border-radius: 5px;
-  background: var(--color-surface);
-  color: var(--color-ink-soft);
+  min-width: 32px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid #e1e7f0;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #667286;
   cursor: pointer;
-  font-size: 9px;
+  font-size: 11px;
 }
 
 .page-number {
-  min-width: 30px;
+  min-width: 32px;
   padding: 0;
 }
 
 .page-step:hover:not(:disabled),
 .page-number:hover {
-  border-color: #b9c9e8;
-  color: var(--color-primary);
+  border-color: #b9cdf8;
+  color: #356df3;
 }
 
 .page-number.active {
-  border-color: var(--color-primary);
-  background: var(--color-primary);
-  color: #fff;
+  border-color: #356df3;
+  background: #356df3;
+  color: #ffffff;
   font-weight: 650;
 }
 
 .page-step:disabled {
   cursor: not-allowed;
   opacity: 0.45;
-}
-
-.insights {
-  display: grid;
-  gap: 14px;
-}
-
-.insight-section {
-  padding: 17px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-
-.insight-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 15px;
-}
-
-.insight-head span {
-  color: var(--color-muted);
-  font-size: 9px;
-}
-
-.mastery-total {
-  display: flex;
-  align-items: baseline;
-  gap: 7px;
-  margin-bottom: 16px;
-}
-
-.mastery-total strong {
-  font-size: 29px;
-  font-weight: 680;
-}
-
-.mastery-total span {
-  color: var(--color-muted);
-  font-size: 9px;
-}
-
-.segment-list {
-  display: grid;
-  gap: 10px;
-}
-
-.segment-row {
-  display: grid;
-  grid-template-columns: 74px minmax(70px, 1fr) 20px;
-  align-items: center;
-  gap: 8px;
-  color: #788598;
-  font-size: 9px;
-}
-
-.segment-track {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: #edf0f4;
-}
-
-.segment-fill {
-  height: 100%;
-  border-radius: 3px;
-  background: #9cb7f3;
-}
-
-.segment-fill.strengthen {
-  background: #7398e9;
-}
-
-.segment-fill.consolidate {
-  background: #4d79dd;
-}
-
-.segment-fill.mastered {
-  background: #2758bf;
-}
-
-.segment-row b {
-  color: var(--color-ink-soft);
-  font-weight: 600;
-  text-align: right;
-}
-
-.insight-note {
-  border-left: 3px solid #9bb6f0;
-  background: #f8faff;
-}
-
-.note-label {
-  color: var(--color-primary);
-  font-size: 9px;
-  font-weight: 700;
-}
-
-.insight-note p {
-  margin-top: 7px;
-  color: #69778b;
-  font-size: 10px;
-  line-height: 1.7;
 }
 
 .modal-overlay {
@@ -761,7 +1007,7 @@ const cancelCondense = () => {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(18, 28, 43, 0.5);
+  background: rgba(30, 41, 59, 0.42);
   backdrop-filter: blur(3px);
 }
 
@@ -771,9 +1017,9 @@ const cancelCondense = () => {
   overflow-y: auto;
   padding: 24px;
   border: 1px solid var(--color-line);
-  border-radius: var(--radius-md);
+  border-radius: 12px;
   background: var(--color-surface);
-  box-shadow: 0 24px 70px rgba(18, 28, 43, 0.2);
+  box-shadow: 0 24px 70px rgba(25, 39, 66, 0.22);
 }
 
 .modal-head {
@@ -784,16 +1030,24 @@ const cancelCondense = () => {
 }
 
 .modal-head h2 {
+  margin: 0;
+  color: var(--color-ink);
   font-size: 20px;
   font-weight: 700;
+}
+
+.modal-head p {
+  margin: 6px 0 0;
+  color: var(--color-muted);
+  font-size: 12px;
 }
 
 .close-btn {
   width: 30px;
   height: 30px;
   border: 0;
-  border-radius: 6px;
-  background: #f1f3f6;
+  border-radius: 7px;
+  background: #f1f4f8;
   color: #7e8998;
   cursor: pointer;
   font-size: 20px;
@@ -818,53 +1072,68 @@ const cancelCondense = () => {
   margin-top: 8px;
 }
 
-@media (max-width: 1100px) {
-  .library-layout {
+@media (max-width: 1080px) {
+  .overview-band {
     grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
   }
 
-  .insights {
-    grid-template-columns: 1fr 1fr;
+  .mastery-panel {
+    padding-top: 14px;
+    padding-left: 0;
+    border-top: 1px solid #e5eaf2;
+    border-left: 0;
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 860px) {
+  .library-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .library-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
   .search-box {
     width: 100%;
-  }
-
-  .page-actions {
-    flex-wrap: wrap;
-  }
-
-  .search-box {
     flex-basis: 100%;
+    order: -1;
   }
 
-  .stat-strip {
-    grid-template-columns: 1fr 1fr;
+  .knowledge-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
   }
 
-  .stat:nth-child(2) {
-    border-right: 0;
+  .category-tabs {
+    width: 100%;
+    padding-bottom: 2px;
   }
 
-  .stat:nth-child(-n + 2) {
-    border-bottom: 1px solid var(--color-line);
+  .toolbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 620px) {
+  .ai-classify-btn {
+    width: 100%;
+    justify-content: center;
   }
 
-  .knowledge-panel {
-    padding: 15px 14px 4px;
-  }
-
-  .insights {
-    grid-template-columns: 1fr;
+  .overview-band {
+    display: none;
   }
 
   .pagination {
     align-items: flex-start;
     flex-direction: column;
-    padding-top: 14px;
   }
 
   .page-controls {
@@ -876,6 +1145,10 @@ const cancelCondense = () => {
   .form-row {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+
+  .modal {
+    padding: 20px 18px;
   }
 }
 </style>

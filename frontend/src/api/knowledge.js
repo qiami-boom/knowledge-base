@@ -26,7 +26,7 @@ export const condenseKnowledge = (id, keepOriginal = false) => {
     })
 }
 
-// 为已有知识补齐或重新生成 AI 标签
+// 为已有知识补齐或重新生成 AI 标签，并在分类为空时补全大分类
 export const generateKnowledgeTags = (id) => {
     return request.post(`/knowledges/${id}/tags/generate`, null, {
         timeout: 120000

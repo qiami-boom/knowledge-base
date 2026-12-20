@@ -1,7 +1,6 @@
 <script setup>
 import { ref, onMounted, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import MarkdownIt from 'markdown-it'
 import AppIcon from '../components/AppIcon.vue'
 import CondenseDialog from '../components/CondenseDialog.vue'
 import {
@@ -13,6 +12,7 @@ import {
 } from '../api/knowledge'
 import { generateCards } from '../api/review'
 import { describeError } from '../utils/error'
+import { renderMarkdown } from '../utils/markdown'
 
 const route = useRoute()
 const router = useRouter()
@@ -28,9 +28,6 @@ const generatingTags = ref(false)
 const tagMsg = ref('')
 // 编辑草稿：独立于 knowledge，取消时整份丢弃，不污染原数据
 const editForm = ref({})
-
-// Markdown 渲染器：html:false 禁止内嵌 HTML（正文是 AI 生成的，防注入）
-const md = new MarkdownIt({ html: false, linkify: true, breaks: true })
 
 const formatDateTime = (value) => {
   if (!value) return '未知'
@@ -55,11 +52,11 @@ const formatSource = (source) => {
   return labels[source] || source || '手动录入'
 }
 
-/** 把正文的 Markdown 渲染成 HTML，星号、竖线表格、代码块都会变成正常排版 */
+/** 把正文的 Markdown 与 LaTeX 公式渲染成 HTML，公式不会再显示成反斜杠源码 */
 const renderedContent = computed(() => {
   const text = knowledge.value?.content
   if (!text) return ''
-  return md.render(text)
+  return renderMarkdown(text)
 })
 
 // 进入编辑：把当前详情拷贝一份当草稿
@@ -153,9 +150,12 @@ const handleGenerateTags = async () => {
   tagMsg.value = ''
   try {
     knowledge.value = await generateKnowledgeTags(route.params.id)
-    tagMsg.value = knowledge.value.tags
-        ? `已生成标签：${knowledge.value.tags}`
-        : 'AI 没有返回有效标签，请重试'
+    const parts = []
+    if (knowledge.value.category) parts.push(`分类：${knowledge.value.category}`)
+    if (knowledge.value.tags) parts.push(`标签：${knowledge.value.tags}`)
+    tagMsg.value = parts.length
+        ? `已补全 ${parts.join('；')}`
+        : 'AI 没有返回有效分类或标签，请重试'
   } catch (error) {
     console.error('生成标签失败:', error)
     tagMsg.value = describeError(error, '生成标签失败，请稍后重试')
@@ -201,7 +201,7 @@ const handleGenerateTags = async () => {
         <div class="actions-right">
           <button v-if="!editing" class="tag-edit-btn" type="button" :disabled="generatingTags" @click="handleGenerateTags">
             <AppIcon name="tag" :size="15" />
-            {{ generatingTags ? '生成标签中…' : (knowledge.tags ? 'AI 重写标签' : 'AI 补标签') }}
+            {{ generatingTags ? '生成中…' : (!knowledge.category ? 'AI 补分类' : (knowledge.tags ? 'AI 重写标签' : 'AI 补标签')) }}
           </button>
           <button v-if="!editing" class="ai-edit-btn" type="button" :disabled="condensing" @click="handleCondense">
             <AppIcon name="sparkles" :size="15" />
@@ -782,6 +782,23 @@ const handleGenerateTags = async () => {
   border: 0;
   background: transparent;
   color: inherit;
+}
+
+.markdown-body .katex {
+  font-size: 1.06em;
+}
+
+.markdown-body .math-display {
+  display: block;
+  max-width: 100%;
+  margin: 14px 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0;
+}
+
+.markdown-body .math-display > .katex-display {
+  margin: 0;
 }
 
 .summary-card {
